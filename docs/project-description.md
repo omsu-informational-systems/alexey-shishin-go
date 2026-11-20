@@ -232,10 +232,10 @@ PlantUML. Автоматической CI-проверки расхождени�
  (`.registration`, `.candles`) для разных `Reader` (`broker.GroupID`), чтобы
  каждый студент получал полный поток свечей/результатов регистрации, а не
  часть, при сохранении одного base-значения в конфигурации.
-8. **Открытый вопрос.** Точный формат `status` в `account.service.heartbeat`
- (используется `"ONLINE"` по аналогии с типовым набором
- `ONLINE/STALE/OFFLINE` из UI платформы) — не подтверждён офлайн-доступом
- к документации платформы; см. `events.HeartbeatStatusOnline`.
+8. **Решение.** `status` в `account.service.heartbeat` — `"UP"` (глава
+ `registration-and-heartbeat` документации платформы). `ONLINE/STALE/OFFLINE` —
+ статусы, которые платформа сама вычисляет по давности сигнала, сервис их не
+ отправляет; см. `events.HeartbeatStatusUp`.
 9. **Открытый вопрос.** Реальные `secretKey`, Kafka-логин/пароль,
  `CANDLE_TOPIC`, `accountId`, учебные `groupId`/`strategyId` — выдаются
  преподавателем лично, публичного API получить их нет. Код, конфигурация и

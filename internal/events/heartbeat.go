@@ -2,7 +2,7 @@ package events
 
 import "time"
 
-const HeartbeatStatusOnline = "ONLINE"
+const HeartbeatStatusUp = "UP"
 
 type HeartbeatPayload struct {
 	SecretKey                   string            `json:"secretKey"`

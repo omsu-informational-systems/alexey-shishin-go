@@ -15,7 +15,7 @@ func TestHeartbeatPayloadRoundTrip(t *testing.T) {
 		StrategyID:                  "strategy-1",
 		ServiceName:                 "vwap-reversion",
 		InstanceID:                  "instance-1",
-		Status:                      HeartbeatStatusOnline,
+		Status:                      HeartbeatStatusUp,
 		StartedAt:                   time.Date(2026, 10, 17, 10, 0, 0, 0, time.UTC),
 		SentAt:                      time.Date(2026, 10, 17, 10, 5, 0, 0, time.UTC),
 		ProcessedCandles:            12,

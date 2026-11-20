@@ -64,7 +64,7 @@ func (h *Heartbeat) send(ctx context.Context) {
 		StrategyID:               h.Identity.StrategyID,
 		ServiceName:              h.Identity.ServiceName,
 		InstanceID:               h.InstanceID,
-		Status:                   events.HeartbeatStatusOnline,
+		Status:                   events.HeartbeatStatusUp,
 		StartedAt:                h.StartedAt,
 		SentAt:                   time.Now().UTC(),
 		PublishedRecommendations: 0,
