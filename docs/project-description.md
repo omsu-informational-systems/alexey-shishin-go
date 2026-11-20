@@ -232,7 +232,7 @@ PlantUML. Автоматической CI-проверки расхождени�
  (`.registration`, `.candles`) для разных `Reader` (`broker.GroupID`), чтобы
  каждый студент получал полный поток свечей/результатов регистрации, а не
  часть, при сохранении одного base-значения в конфигурации.
-8. **Решение.** `status` в `account.service.heartbeat` — `"UP"` (глава
+8. **Решено в Задании 2.** `status` в `account.service.heartbeat` — `"UP"` (глава
  `registration-and-heartbeat` документации платформы). `ONLINE/STALE/OFFLINE` —
  статусы, которые платформа сама вычисляет по давности сигнала, сервис их не
  отправляет; см. `events.HeartbeatStatusUp`.
