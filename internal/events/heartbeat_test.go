@@ -52,6 +52,26 @@ func TestHeartbeatPayloadRoundTrip(t *testing.T) {
 	}
 }
 
+func TestHeartbeatPayloadSerializesMissingSequenceNumberAsNull(t *testing.T) {
+	raw, err := json.Marshal(HeartbeatPayload{Status: HeartbeatStatusUp})
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+
+	value, ok := fields["lastProcessedSequenceNumber"]
+	if !ok {
+		t.Fatalf("expected lastProcessedSequenceNumber to be present, got %s", raw)
+	}
+	if string(value) != "null" {
+		t.Fatalf("expected lastProcessedSequenceNumber to be null, got %s", value)
+	}
+}
+
 func TestHeartbeatPayloadCarriesIdentityFields(t *testing.T) {
 	p := HeartbeatPayload{SecretKey: "s", AccountID: "a", GroupID: "g", StrategyID: "st", ServiceName: "svc"}
 	if p.SecretKey == "" || p.AccountID == "" || p.GroupID == "" || p.StrategyID == "" || p.ServiceName == "" {

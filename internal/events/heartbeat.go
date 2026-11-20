@@ -16,6 +16,6 @@ type HeartbeatPayload struct {
 	SentAt                      time.Time         `json:"sentAt"`
 	ProcessedCandles            int               `json:"processedCandles"`
 	PublishedRecommendations    int               `json:"publishedRecommendations"`
-	LastProcessedSequenceNumber *int              `json:"lastProcessedSequenceNumber,omitempty"`
+	LastProcessedSequenceNumber *int              `json:"lastProcessedSequenceNumber"`
 	Metadata                    map[string]string `json:"metadata,omitempty"`
 }
