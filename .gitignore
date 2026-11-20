@@ -1,5 +1,6 @@
 .env
 .claude
+.as-skill/*
 .memory-bank/
 CLAUDE.md
 swarm-report/
