@@ -1,0 +1,31 @@
+{
+  "title": "vwap-reversion — контекст",
+  "level": "context",
+  "lang": "ru",
+  "note": "Рекомендации strategy.recommendation.* — вне объёма Задания 2, на схеме их нет",
+  "layers": [
+    {"label": "Люди", "nodes": ["curator", "student"]},
+    {"label": "Система", "nodes": ["service"]},
+    {"label": "Внешние системы", "nodes": ["platform"]}
+  ],
+  "nodes": {
+    "curator": {"name": "Куратор практики", "tech": "заказчик", "kind": "person"},
+    "student": {"name": "Студент-оператор", "tech": "разработчик и оператор", "kind": "person"},
+    "service": {"name": "vwap-reversion", "tech": "Go, сервис торговой стратегии", "kind": "svc"},
+    "platform": {"name": "Платформа omsu.7bits.it", "tech": "Kafka, HTTP API заданий", "kind": "ext"}
+  },
+  "edges": [
+    {"from": "curator", "to": "platform", "label": "Ставит задания, принимает работу",
+     "description": "Публикует задания с критериями приёмки и принимает результат"},
+    {"from": "student", "to": "service", "label": "Разворачивает, проверяет /health", "tech": "JSON/HTTP",
+     "description": "Собирает Docker-образ, запускает сервис с env-переменными, читает агрегированный статус",
+     "protocol": "HTTP, GET /health"},
+    {"from": "student", "to": "platform", "label": "Читает текст задания", "tech": "JSON/HTTPS",
+     "description": "Читает задания вручную через GET /api/public/practice-assignments; код сервиса этот API не вызывает",
+     "protocol": "HTTPS, Basic Auth"},
+    {"from": "service", "to": "platform", "label": "Пишет и читает топики Kafka", "tech": "JSON/Kafka",
+     "description": "Пишет account.registration.request и account.service.heartbeat; читает account.registration.result и топик свечей CANDLE_TOPIC (market.candle.closed)",
+     "protocol": "Kafka, SASL_SSL + SCRAM-SHA-256"}
+  ],
+  "layout": {"seed": 1}
+}

@@ -11,6 +11,8 @@
   
 **Проектный документ:** [docs/project-description.md](docs/project-description.md)
   
+**Диаграммы C4:** [контекст](docs/diagrams/c4-context.svg) · [компоненты сервиса](docs/diagrams/c4-component-service.svg)
+  
 **Трекер задач:** [GitHub Issues](https://github.com/omsu-informational-systems/alexey-shishin-go/issues)
 
 ## Требования к окружению
@@ -126,4 +128,4 @@ Kafka-зависимые пакеты (`internal/broker`, `internal/registration
 ## Схемы
 
 Контекстная и компонентная диаграммы — в `docs/project-description.md`
-(раздел "Схемы"), исходники и `.svg` — в `docs/diagrams/`.
+(раздел "Схемы"), JSON-модели C4 и `.svg` — в `docs/diagrams/`.

@@ -163,26 +163,33 @@ producer/consumer с ручным commit, собственный тип `broker.
 
 ## Схемы
 
-Контекстная диаграмма (сервис, пользователи, единственная внешняя система
-`omsu.7bits.it` с двумя интерфейсами):
+Диаграммы в нотации C4. Вызывающий сверху, вызываемый снизу; у каждой стрелки
+номер, под схемой — таблица связей с протоколами.
 
-![Контекстная диаграмма](diagrams/context.svg)
+Контекст: сервис, куратор, студент-оператор и единственная внешняя система —
+платформа `omsu.7bits.it` (Kafka и HTTP API заданий):
 
-Компонентная диаграмма (крупные узлы сервиса, включая плейсхолдер
-нереализованного Strategy Engine):
+![C4-диаграмма контекста: vwap-reversion, куратор, студент-оператор и платформа omsu.7bits.it](diagrams/c4-context.svg)
 
-![Компонентная диаграмма](diagrams/components.svg)
+Компоненты сервиса: `main` собирает зависимости, `app` запускает регистрацию, а
+после `REGISTERED` — heartbeat и приём свечей; весь обмен с Kafka идёт через
+`internal/broker`:
 
-Исходники — `docs/diagrams/context.puml` и `docs/diagrams/components.puml`.
-Ререндер после правки `.puml`:
+![C4-диаграмма компонентов vwap-reversion: пакеты internal и их вызовы до Kafka платформы](diagrams/c4-component-service.svg)
 
+Strategy Engine и БД на схемах нет — они не реализованы (см. «Компоненты»).
+
+Источник правды — JSON-модели `docs/diagrams/c4-context.json` и
+`docs/diagrams/c4-component-service.json`. `.svg` рендерится из модели навыком
+`docs-c4` и руками не правится:
+
+```bash
+python3 <docs-c4>/scripts/check-c4.py docs/diagrams/c4-component-service.json --no-svg
+python3 <docs-c4>/scripts/render.py docs/diagrams/c4-component-service.json
 ```
-docker run --rm -v "$PWD/docs/diagrams:/work" plantuml/plantuml -tsvg /work/context.puml /work/components.puml
-```
 
-`.svg` коммитится рядом с `.puml` и открывается в GitHub без установки
-PlantUML. Автоматической CI-проверки расхождения `.puml`/`.svg` нет — риск
-забытого ререндера принят, не закрыт.
+В `.svg` записан хеш модели: `check-c4.py` без `--no-svg` падает, если модель
+правили после рендера.
 
 ## Роли
 
