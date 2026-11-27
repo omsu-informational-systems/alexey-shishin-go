@@ -2,6 +2,8 @@ package broker
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -35,6 +37,48 @@ func TestNewTransportBuildsSCRAMSHA256Mechanism(t *testing.T) {
 	}
 	if transport.TLS == nil {
 		t.Fatalf("expected TLS to be enabled for the transport")
+	}
+}
+
+func TestCredentialErrorsNeverLeakUsernameOrPassword(t *testing.T) {
+	cases := map[string]Credentials{
+		"control char in password": {Username: "user-ABC", Password: "pass-XYZ\x07tail"},
+		"line break in password":   {Username: "user-ABC", Password: "pass-XYZ\r\ntail"},
+		"control char in username": {Username: "user-ABC\x07tail", Password: "pass-XYZ"},
+	}
+
+	builders := map[string]func(Credentials) error{
+		"dialer": func(c Credentials) error {
+			_, err := NewDialer(c)
+			return err
+		},
+		"transport": func(c Credentials) error {
+			_, err := NewTransport(c)
+			return err
+		},
+	}
+
+	for caseName, creds := range cases {
+		for builderName, build := range builders {
+			t.Run(builderName+"/"+caseName, func(t *testing.T) {
+				err := build(creds)
+				if err == nil {
+					t.Fatalf("expected an error for credentials SASLprep rejects")
+				}
+				text := err.Error()
+				for _, secret := range []string{creds.Username, creds.Password, "ABC", "XYZ", "tail"} {
+					if strings.Contains(text, secret) {
+						t.Fatalf("error text leaks credential material %q: %q", secret, text)
+					}
+				}
+				if !errors.Is(err, ErrInvalidCredentials) {
+					t.Fatalf("expected ErrInvalidCredentials, got %v", err)
+				}
+				if errors.Unwrap(err) != nil {
+					t.Fatalf("expected the library error not to be wrapped, got %v", errors.Unwrap(err))
+				}
+			})
+		}
 	}
 }
 

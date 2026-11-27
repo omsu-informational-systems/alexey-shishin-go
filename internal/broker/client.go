@@ -3,7 +3,7 @@ package broker
 import (
 	"context"
 	"crypto/tls"
-	"fmt"
+	"errors"
 	"time"
 
 	kafka "github.com/segmentio/kafka-go"
@@ -17,6 +17,8 @@ const (
 	defaultDialTimeout = 10 * time.Second
 )
 
+var ErrInvalidCredentials = errors.New("broker: invalid KAFKA_USERNAME or KAFKA_PASSWORD")
+
 type Credentials struct {
 	Brokers  []string
 	Username string
@@ -26,7 +28,7 @@ type Credentials struct {
 func NewDialer(creds Credentials) (*kafka.Dialer, error) {
 	mechanism, err := scram.Mechanism(scram.SHA256, creds.Username, creds.Password)
 	if err != nil {
-		return nil, fmt.Errorf("broker: build SCRAM mechanism: %w", err)
+		return nil, ErrInvalidCredentials
 	}
 	return &kafka.Dialer{
 		Timeout:       defaultDialTimeout,
@@ -39,7 +41,7 @@ func NewDialer(creds Credentials) (*kafka.Dialer, error) {
 func NewTransport(creds Credentials) (*kafka.Transport, error) {
 	mechanism, err := scram.Mechanism(scram.SHA256, creds.Username, creds.Password)
 	if err != nil {
-		return nil, fmt.Errorf("broker: build SCRAM mechanism: %w", err)
+		return nil, ErrInvalidCredentials
 	}
 	return &kafka.Transport{
 		TLS:  &tls.Config{},
