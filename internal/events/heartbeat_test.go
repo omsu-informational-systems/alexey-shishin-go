@@ -72,9 +72,19 @@ func TestHeartbeatPayloadSerializesMissingSequenceNumberAsNull(t *testing.T) {
 	}
 }
 
-func TestHeartbeatPayloadCarriesIdentityFields(t *testing.T) {
-	p := HeartbeatPayload{SecretKey: "s", AccountID: "a", GroupID: "g", StrategyID: "st", ServiceName: "svc"}
-	if p.SecretKey == "" || p.AccountID == "" || p.GroupID == "" || p.StrategyID == "" || p.ServiceName == "" {
-		t.Fatalf("expected full identity set on heartbeat payload, got %+v", p)
+func TestHeartbeatPayloadSerializesIdentityKeys(t *testing.T) {
+	raw, err := json.Marshal(HeartbeatPayload{SecretKey: "s", AccountID: "a", GroupID: "g", StrategyID: "st", ServiceName: "svc"})
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	for _, key := range []string{"secretKey", "accountId", "groupId", "strategyId", "serviceName"} {
+		if _, ok := fields[key]; !ok {
+			t.Fatalf("expected key %q in %s", key, raw)
+		}
 	}
 }

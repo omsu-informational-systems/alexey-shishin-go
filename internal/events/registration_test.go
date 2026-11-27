@@ -2,6 +2,7 @@ package events
 
 import (
 	"encoding/json"
+	"reflect"
 	"testing"
 )
 
@@ -28,10 +29,8 @@ func TestRegistrationRequestPayloadRoundTrip(t *testing.T) {
 		t.Fatalf("unmarshal: %v", err)
 	}
 
-	if decoded != original {
-		if decoded.Description == nil || original.Description == nil || *decoded.Description != *original.Description {
-			t.Fatalf("payload mismatch: got %+v, want %+v", decoded, original)
-		}
+	if !reflect.DeepEqual(decoded, original) {
+		t.Fatalf("payload mismatch: got %+v, want %+v", decoded, original)
 	}
 }
 
@@ -61,9 +60,36 @@ func TestRegistrationResultPayloadRoundTrip(t *testing.T) {
 	}
 }
 
-func TestRegistrationResultPayloadHasAccountIDForMatching(t *testing.T) {
-	payload := RegistrationResultPayload{AccountID: "acc-1", Status: RegistrationStatusRegistered}
-	if payload.AccountID == "" {
-		t.Fatalf("expected AccountID to be present for matching responses to requests")
+func TestRegistrationResultPayloadSerializesAccountIDForMatching(t *testing.T) {
+	raw, err := json.Marshal(RegistrationResultPayload{AccountID: "acc-1", Status: RegistrationStatusRegistered})
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if string(fields["accountId"]) != `"acc-1"` {
+		t.Fatalf("expected accountId in %s", raw)
+	}
+}
+
+func TestRegistrationRequestPayloadSerializesRequiredKeys(t *testing.T) {
+	raw, err := json.Marshal(RegistrationRequestPayload{
+		SecretKey: "s", AccountID: "a", GroupID: "g", StrategyID: "st", ServiceName: "svc",
+	})
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	for _, key := range []string{"accountId", "groupId", "strategyId", "serviceName", "secretKey"} {
+		if _, ok := fields[key]; !ok {
+			t.Fatalf("expected key %q in %s", key, raw)
+		}
 	}
 }
