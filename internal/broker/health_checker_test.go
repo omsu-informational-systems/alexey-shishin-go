@@ -31,7 +31,7 @@ func TestLivenessCheckerUpAfterSuccess(t *testing.T) {
 }
 
 func TestLivenessCheckerDownAfterFailureDoesNotMaskOthers(t *testing.T) {
-	heartbeat := NewLivenessChecker("heartbeat-producer")
+	heartbeat := NewLivenessChecker("kafka-producer")
 	registration := NewLivenessChecker("registration-reader")
 	candles := NewLivenessChecker("candle-reader")
 
@@ -45,8 +45,8 @@ func TestLivenessCheckerDownAfterFailureDoesNotMaskOthers(t *testing.T) {
 	if report.Components["candle-reader"].Status != health.StatusDOWN {
 		t.Fatalf("expected candle-reader DOWN, got %v", report.Components["candle-reader"])
 	}
-	if report.Components["heartbeat-producer"].Status != health.StatusUP {
-		t.Fatalf("expected heartbeat-producer to remain UP despite candle-reader failure, got %v", report.Components["heartbeat-producer"])
+	if report.Components["kafka-producer"].Status != health.StatusUP {
+		t.Fatalf("expected kafka-producer to remain UP despite candle-reader failure, got %v", report.Components["kafka-producer"])
 	}
 	if report.Status != health.StatusDEGRADED {
 		t.Fatalf("expected overall DEGRADED, got %s", report.Status)

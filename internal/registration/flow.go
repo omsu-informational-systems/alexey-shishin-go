@@ -7,10 +7,10 @@ import (
 	"log/slog"
 	"time"
 
-	kafka "github.com/segmentio/kafka-go"
-
+	"github.com/omsu-informational-systems/alexey-shishin/internal/account"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/broker"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/events"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/retry"
 )
 
 const (
@@ -25,26 +25,26 @@ const (
 	defaultResendInterval        = 30 * time.Second
 )
 
-type Identity struct {
-	SecretKey    string
-	AccountID    string
-	AccountName  string
-	GroupID      string
-	StrategyID   string
-	StrategyName string
-	ServiceName  string
-	Description  string
-}
-
 type Result struct {
 	Status events.RegistrationStatus
 	Reason string
 }
 
+type resultReader interface {
+	Fetch(ctx context.Context) (broker.Message, error)
+	Commit(ctx context.Context, msg broker.Message) error
+	Prime(ctx context.Context) (broker.Message, bool)
+	Ready() bool
+}
+
+type publisher interface {
+	Produce(ctx context.Context, topic, key string, event events.Envelope) error
+}
+
 type Flow struct {
-	Producer broker.Producer
-	Consumer broker.Consumer
-	Identity Identity
+	Producer publisher
+	Consumer resultReader
+	Identity account.Identity
 
 	RequestTopic string
 	ResultTopic  string
@@ -71,7 +71,7 @@ type runState struct {
 	correlationID string
 	sent          map[string]struct{}
 	primed        bool
-	pending       *kafka.Message
+	pending       *broker.Message
 }
 
 func (s *runState) isOwnRequest(eventID string) bool {
@@ -130,10 +130,10 @@ func (f *Flow) Run(ctx context.Context) (Result, error) {
 			return Result{}, ctx.Err()
 		}
 
-		delay := broker.Backoff(attempt, f.RetryBackoffMin, f.RetryBackoffMax)
+		delay := retry.Backoff(attempt, f.RetryBackoffMin, f.RetryBackoffMax)
 		f.log().Warn("registration attempt failed, retrying",
 			"attempt", attempt, "retryIn", delay.String(), "error", err.Error())
-		if sleepErr := sleepOrDone(ctx, delay); sleepErr != nil {
+		if sleepErr := retry.SleepOrDone(ctx, delay); sleepErr != nil {
 			return Result{}, sleepErr
 		}
 	}
@@ -222,7 +222,7 @@ func (f *Flow) awaitResult(ctx context.Context, st *runState, publishedAt time.T
 			}
 		}
 
-		var msg kafka.Message
+		var msg broker.Message
 		if st.pending != nil {
 			msg = *st.pending
 			st.pending = nil
@@ -244,7 +244,7 @@ func (f *Flow) awaitResult(ctx context.Context, st *runState, publishedAt time.T
 					continue
 				}
 				f.log().Warn("registration result fetch failed, retrying", "error", fetchErr.Error())
-				if sleepErr := sleepOrDone(ctx, defaultFetchRetryBackoff); sleepErr != nil {
+				if sleepErr := retry.SleepOrDone(ctx, defaultFetchRetryBackoff); sleepErr != nil {
 					return Result{}, false, sleepErr
 				}
 				continue
@@ -258,7 +258,7 @@ func (f *Flow) awaitResult(ctx context.Context, st *runState, publishedAt time.T
 	}
 }
 
-func (f *Flow) handleMessage(ctx context.Context, st *runState, msg kafka.Message) (Result, bool) {
+func (f *Flow) handleMessage(ctx context.Context, st *runState, msg broker.Message) (Result, bool) {
 	var resultEnvelope events.Envelope
 	if decodeErr := json.Unmarshal(msg.Value, &resultEnvelope); decodeErr != nil {
 		f.log().Warn("registration result envelope decode failed, skipping", "error", decodeErr.Error())
@@ -291,6 +291,7 @@ func (f *Flow) handleMessage(ctx context.Context, st *runState, msg kafka.Messag
 		if f.Health != nil {
 			f.Health.MarkRegistered()
 		}
+		f.log().Info("registration succeeded", "accountId", f.Identity.AccountID)
 		return Result{Status: resultPayload.Status}, true
 	case events.RegistrationStatusRejected:
 		f.commit(ctx, msg)
@@ -305,17 +306,8 @@ func (f *Flow) handleMessage(ctx context.Context, st *runState, msg kafka.Messag
 	}
 }
 
-func (f *Flow) commit(ctx context.Context, msg kafka.Message) {
+func (f *Flow) commit(ctx context.Context, msg broker.Message) {
 	if err := f.Consumer.Commit(ctx, msg); err != nil {
 		f.log().Warn("registration result commit failed", "error", err.Error())
-	}
-}
-
-func sleepOrDone(ctx context.Context, d time.Duration) error {
-	select {
-	case <-time.After(d):
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
 	}
 }

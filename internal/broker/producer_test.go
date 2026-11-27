@@ -37,7 +37,7 @@ func (f *fakeWriter) Close() error {
 
 func TestProduceSucceedsAfterTransientRetries(t *testing.T) {
 	w := &fakeWriter{failTimes: 2}
-	liveness := NewLivenessChecker("heartbeat-producer")
+	liveness := NewLivenessChecker("kafka-producer")
 	p := newKafkaProducer(w, nil, liveness, 5, time.Millisecond, 5*time.Millisecond)
 
 	event := events.NewEnvelope("account.service.heartbeat", "corr-1", "vwap-reversion", nil, events.HeartbeatPayload{})
@@ -57,7 +57,7 @@ func TestProduceSucceedsAfterTransientRetries(t *testing.T) {
 
 func TestProduceGivesUpAfterMaxAttemptsAndRecordsDown(t *testing.T) {
 	w := &fakeWriter{failTimes: 100}
-	liveness := NewLivenessChecker("heartbeat-producer")
+	liveness := NewLivenessChecker("kafka-producer")
 	p := newKafkaProducer(w, nil, liveness, 3, time.Millisecond, time.Millisecond)
 
 	event := events.NewEnvelope("account.service.heartbeat", "corr-1", "vwap-reversion", nil, events.HeartbeatPayload{})

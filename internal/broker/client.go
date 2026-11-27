@@ -1,7 +1,6 @@
 package broker
 
 import (
-	"context"
 	"crypto/tls"
 	"errors"
 	"time"
@@ -12,8 +11,6 @@ import (
 
 const (
 	defaultMaxAttempts = 5
-	defaultBackoffMin  = 200 * time.Millisecond
-	defaultBackoffMax  = 5 * time.Second
 	defaultDialTimeout = 10 * time.Second
 )
 
@@ -51,37 +48,4 @@ func NewTransport(creds Credentials) (*kafka.Transport, error) {
 
 func GroupID(base, suffix string) string {
 	return base + "." + suffix
-}
-
-func backoffDuration(attempt int, min, max time.Duration) time.Duration {
-	if min <= 0 {
-		min = defaultBackoffMin
-	}
-	if max <= 0 {
-		max = defaultBackoffMax
-	}
-	d := min
-	for i := 1; i < attempt; i++ {
-		d *= 2
-		if d > max {
-			return max
-		}
-	}
-	if d > max {
-		return max
-	}
-	return d
-}
-
-func Backoff(attempt int, min, max time.Duration) time.Duration {
-	return backoffDuration(attempt, min, max)
-}
-
-func sleepOrDone(ctx context.Context, d time.Duration) error {
-	select {
-	case <-time.After(d):
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
 }

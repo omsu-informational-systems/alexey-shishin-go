@@ -10,8 +10,7 @@ import (
 	"testing"
 	"time"
 
-	kafka "github.com/segmentio/kafka-go"
-
+	"github.com/omsu-informational-systems/alexey-shishin/internal/broker"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/events"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/health"
 )
@@ -20,7 +19,7 @@ func newBlockingConsumer(readyAfter int) *fakeConsumer {
 	return &fakeConsumer{
 		ready:      readyAfter == 0,
 		readyAfter: readyAfter,
-		msgs:       make(chan kafka.Message, 16),
+		msgs:       make(chan broker.Message, 16),
 	}
 }
 
@@ -53,7 +52,7 @@ func fastRetryFlow(producer *fakeProducer, consumer *fakeConsumer, logs *lockedB
 	return flow
 }
 
-func replyTo(t *testing.T, consumer *fakeConsumer, requestEventID string, status events.RegistrationStatus, reason string) kafka.Message {
+func replyTo(t *testing.T, consumer *fakeConsumer, requestEventID string, status events.RegistrationStatus, reason string) broker.Message {
 	t.Helper()
 	msg := encodeResult(t, requestEventID, "acc-1", status, reason)
 	consumer.msgs <- msg
@@ -234,7 +233,7 @@ func TestFlowResendsRequestAndAcceptsLateAnswerToTheFirstOne(t *testing.T) {
 	consumer := newBlockingConsumer(0)
 	producer := &fakeProducer{}
 	var firstEventID string
-	var lateAnswer kafka.Message
+	var lateAnswer broker.Message
 	calls := 0
 	producer.produceFn = func(topic, key string, event events.Envelope) error {
 		calls++
@@ -290,7 +289,7 @@ func TestFlowAcceptsAnswerToTheResentRequestAndIgnoresForeignOnes(t *testing.T) 
 	consumer := newBlockingConsumer(0)
 	producer := &fakeProducer{}
 	calls := 0
-	var ownAnswer kafka.Message
+	var ownAnswer broker.Message
 	producer.produceFn = func(topic, key string, event events.Envelope) error {
 		calls++
 		if calls == 2 {

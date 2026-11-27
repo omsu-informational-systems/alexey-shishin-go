@@ -1,0 +1,71 @@
+package candles
+
+import (
+	"context"
+	"sync"
+	"time"
+
+	"github.com/omsu-informational-systems/alexey-shishin/internal/events"
+)
+
+type instrumentKey struct {
+	runID  string
+	ticker string
+}
+
+type instrumentState struct {
+	lastSequenceNumber int64
+	lastCandleTime     time.Time
+}
+
+type Stats struct {
+	mu        sync.Mutex
+	states    map[instrumentKey]*instrumentState
+	processed int64
+	lastSeq   *int64
+}
+
+func NewStats() *Stats {
+	return &Stats{states: make(map[instrumentKey]*instrumentState)}
+}
+
+func (s *Stats) HandleCandle(_ context.Context, _ events.Envelope, payload events.CandleClosedPayload) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	key := instrumentKey{runID: payload.RunID, ticker: payload.Instrument.Ticker}
+	state, ok := s.states[key]
+	if !ok {
+		state = &instrumentState{}
+		s.states[key] = state
+	}
+	state.lastSequenceNumber = payload.SequenceNumber
+	state.lastCandleTime = payload.CandleTime
+
+	s.processed++
+	seq := payload.SequenceNumber
+	s.lastSeq = &seq
+	return nil
+}
+
+func (s *Stats) ProcessedCandles() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return int(s.processed)
+}
+
+func (s *Stats) LastProcessedSequenceNumber() *int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.lastSeq == nil {
+		return nil
+	}
+	v := int(*s.lastSeq)
+	return &v
+}
+
+func (s *Stats) TrackedInstruments() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.states)
+}

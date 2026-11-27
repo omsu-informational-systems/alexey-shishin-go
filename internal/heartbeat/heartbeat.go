@@ -1,11 +1,11 @@
-package registration
+package heartbeat
 
 import (
 	"context"
 	"log/slog"
 	"time"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/broker"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/account"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/events"
 )
 
@@ -14,20 +14,30 @@ const (
 	defaultHeartbeatEvery = 5 * time.Second
 )
 
-type CandleCounters interface {
+type publisher interface {
+	Produce(ctx context.Context, topic, key string, event events.Envelope) error
+}
+
+type candleCounters interface {
 	ProcessedCandles() int
 	LastProcessedSequenceNumber() *int
 }
 
+type recommendationCounter interface {
+	PublishedRecommendations() int
+}
+
 type Heartbeat struct {
-	Producer   broker.Producer
-	Topic      string
-	Identity   Identity
-	InstanceID string
-	StartedAt  time.Time
-	Interval   time.Duration
-	Counters   CandleCounters
-	Logger     *slog.Logger
+	Producer        publisher
+	Topic           string
+	Identity        account.Identity
+	InstanceID      string
+	StartedAt       time.Time
+	Interval        time.Duration
+	Candles         candleCounters
+	Recommendations recommendationCounter
+	Metadata        map[string]string
+	Logger          *slog.Logger
 
 	newTicker func(time.Duration) (<-chan time.Time, func())
 }
@@ -68,20 +78,23 @@ func (h *Heartbeat) tickerFor(interval time.Duration) (<-chan time.Time, func())
 
 func (h *Heartbeat) send(ctx context.Context) {
 	payload := events.HeartbeatPayload{
-		SecretKey:                h.Identity.SecretKey,
-		AccountID:                h.Identity.AccountID,
-		GroupID:                  h.Identity.GroupID,
-		StrategyID:               h.Identity.StrategyID,
-		ServiceName:              h.Identity.ServiceName,
-		InstanceID:               h.InstanceID,
-		Status:                   events.HeartbeatStatusUp,
-		StartedAt:                h.StartedAt,
-		SentAt:                   time.Now().UTC(),
-		PublishedRecommendations: 0,
+		SecretKey:   h.Identity.SecretKey,
+		AccountID:   h.Identity.AccountID,
+		GroupID:     h.Identity.GroupID,
+		StrategyID:  h.Identity.StrategyID,
+		ServiceName: h.Identity.ServiceName,
+		InstanceID:  h.InstanceID,
+		Status:      events.HeartbeatStatusUp,
+		StartedAt:   h.StartedAt,
+		SentAt:      time.Now().UTC(),
+		Metadata:    h.Metadata,
 	}
-	if h.Counters != nil {
-		payload.ProcessedCandles = h.Counters.ProcessedCandles()
-		payload.LastProcessedSequenceNumber = h.Counters.LastProcessedSequenceNumber()
+	if h.Candles != nil {
+		payload.ProcessedCandles = h.Candles.ProcessedCandles()
+		payload.LastProcessedSequenceNumber = h.Candles.LastProcessedSequenceNumber()
+	}
+	if h.Recommendations != nil {
+		payload.PublishedRecommendations = h.Recommendations.PublishedRecommendations()
 	}
 
 	envelope := events.NewEnvelope(eventTypeHeartbeat, events.NewUUIDv4(), h.Identity.ServiceName, nil, payload)

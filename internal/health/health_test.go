@@ -109,7 +109,7 @@ func TestAggregateRegistrationComponentDownWithReasonAfterRejected(t *testing.T)
 
 func TestAggregateBrokerCheckersAreIndependentAndDoNotMaskEachOther(t *testing.T) {
 	r := NewRegistry(
-		stubChecker{name: "heartbeat-producer", status: StatusUP},
+		stubChecker{name: "kafka-producer", status: StatusUP},
 		stubChecker{name: "registration-reader", status: StatusUP},
 		stubChecker{name: "candle-reader", status: StatusDOWN, details: "connection refused"},
 	)
@@ -119,8 +119,8 @@ func TestAggregateBrokerCheckersAreIndependentAndDoNotMaskEachOther(t *testing.T
 	if report.Status != StatusDEGRADED {
 		t.Fatalf("expected overall status %s, got %s", StatusDEGRADED, report.Status)
 	}
-	if report.Components["heartbeat-producer"].Status != StatusUP {
-		t.Fatalf("expected heartbeat-producer to remain UP, got %v", report.Components["heartbeat-producer"])
+	if report.Components["kafka-producer"].Status != StatusUP {
+		t.Fatalf("expected kafka-producer to remain UP, got %v", report.Components["kafka-producer"])
 	}
 	if report.Components["registration-reader"].Status != StatusUP {
 		t.Fatalf("expected registration-reader to remain UP, got %v", report.Components["registration-reader"])

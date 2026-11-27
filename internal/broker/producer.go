@@ -10,12 +10,8 @@ import (
 	kafka "github.com/segmentio/kafka-go"
 
 	"github.com/omsu-informational-systems/alexey-shishin/internal/events"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/retry"
 )
-
-type Producer interface {
-	Produce(ctx context.Context, topic, key string, event events.Envelope) error
-	Close() error
-}
 
 type messageWriter interface {
 	WriteMessages(ctx context.Context, msgs ...kafka.Message) error
@@ -26,7 +22,7 @@ type ProducerParams struct {
 	Brokers     []string
 	Transport   *kafka.Transport
 	Logger      *slog.Logger
-	Liveness    *LivenessChecker
+	Liveness    livenessRecorder
 	MaxAttempts int
 	BackoffMin  time.Duration
 	BackoffMax  time.Duration
@@ -38,7 +34,7 @@ type KafkaProducer struct {
 	backoffMin  time.Duration
 	backoffMax  time.Duration
 	logger      *slog.Logger
-	liveness    *LivenessChecker
+	liveness    livenessRecorder
 }
 
 func NewKafkaProducer(params ProducerParams) *KafkaProducer {
@@ -48,11 +44,12 @@ func NewKafkaProducer(params ProducerParams) *KafkaProducer {
 		Balancer:               &kafka.Hash{},
 		RequiredAcks:           kafka.RequireAll,
 		AllowAutoTopicCreation: false,
+		ErrorLogger:            errorLogger(params.Logger, params.Liveness, "producer", ""),
 	}
 	return newKafkaProducer(writer, params.Logger, params.Liveness, params.MaxAttempts, params.BackoffMin, params.BackoffMax)
 }
 
-func newKafkaProducer(writer messageWriter, logger *slog.Logger, liveness *LivenessChecker, maxAttempts int, backoffMin, backoffMax time.Duration) *KafkaProducer {
+func newKafkaProducer(writer messageWriter, logger *slog.Logger, liveness livenessRecorder, maxAttempts int, backoffMin, backoffMax time.Duration) *KafkaProducer {
 	if maxAttempts <= 0 {
 		maxAttempts = defaultMaxAttempts
 	}
@@ -85,9 +82,7 @@ func (p *KafkaProducer) Produce(ctx context.Context, topic, key string, event ev
 	for attempt := 1; attempt <= p.maxAttempts; attempt++ {
 		lastErr = p.writer.WriteMessages(ctx, msg)
 		if lastErr == nil {
-			if p.liveness != nil {
-				p.liveness.Record(nil)
-			}
+			recordIfSet(p.liveness, nil)
 			return nil
 		}
 
@@ -102,15 +97,13 @@ func (p *KafkaProducer) Produce(ctx context.Context, topic, key string, event ev
 		if attempt == p.maxAttempts {
 			break
 		}
-		if sleepErr := sleepOrDone(ctx, backoffDuration(attempt, p.backoffMin, p.backoffMax)); sleepErr != nil {
+		if sleepErr := retry.SleepOrDone(ctx, retry.Backoff(attempt, p.backoffMin, p.backoffMax)); sleepErr != nil {
 			lastErr = sleepErr
 			break
 		}
 	}
 
-	if p.liveness != nil {
-		p.liveness.Record(lastErr)
-	}
+	recordIfSet(p.liveness, lastErr)
 	return fmt.Errorf("broker: produce to %s after %d attempts: %w", topic, p.maxAttempts, lastErr)
 }
 

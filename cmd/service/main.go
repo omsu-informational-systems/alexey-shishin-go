@@ -8,15 +8,17 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"sync"
 	"syscall"
 	"time"
 
+	"github.com/omsu-informational-systems/alexey-shishin/internal/account"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/app"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/broker"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/candles"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/config"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/events"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/health"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/heartbeat"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/httpserver"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/registration"
 )
@@ -46,12 +48,12 @@ func main() {
 		log.Fatalf("broker transport setup failed: %v", err)
 	}
 
-	heartbeatLiveness := broker.NewLivenessChecker("heartbeat-producer")
+	producerLiveness := broker.NewLivenessChecker("kafka-producer")
 	registrationReaderLiveness := broker.NewLivenessChecker("registration-reader")
 	candleReaderLiveness := broker.NewLivenessChecker("candle-reader")
 	registrationHealth := registration.NewHealthChecker()
 
-	registry := health.NewRegistry(registrationHealth, heartbeatLiveness, registrationReaderLiveness, candleReaderLiveness)
+	registry := health.NewRegistry(registrationHealth, producerLiveness, registrationReaderLiveness, candleReaderLiveness)
 	srv := httpserver.New(":"+cfg.Port, cfg.ServiceName, cfg.ServiceVersion, registry)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -67,10 +69,10 @@ func main() {
 		Brokers:   cfg.KafkaBootstrapServers,
 		Transport: transport,
 		Logger:    logger,
-		Liveness:  heartbeatLiveness,
+		Liveness:  producerLiveness,
 	})
 
-	identity := registration.Identity{
+	identity := account.Identity{
 		SecretKey:    cfg.AccountSecretKey,
 		AccountID:    cfg.AccountID,
 		AccountName:  cfg.AccountName,
@@ -81,90 +83,80 @@ func main() {
 		Description:  cfg.Description,
 	}
 
-	instanceID := events.NewUUIDv4()
-	startedAt := time.Now().UTC()
+	stats := candles.NewStats()
+	readers := &closerSet{}
 
-	var readersMu sync.Mutex
-	var readers []broker.Consumer
-	trackReader := func(reader broker.Consumer) {
-		readersMu.Lock()
-		readers = append(readers, reader)
-		readersMu.Unlock()
+	service := &app.Service{
+		Logger: logger,
+		Registrar: app.RegistrarFunc(func(ctx context.Context) (registration.Result, error) {
+			registrationReader, err := broker.NewKafkaConsumer(ctx, broker.ConsumerParams{
+				Brokers:  cfg.KafkaBootstrapServers,
+				Topic:    cfg.TopicRegistrationResult,
+				GroupID:  broker.GroupID(cfg.KafkaGroupID, "registration"),
+				Dialer:   dialer,
+				Logger:   logger,
+				Liveness: registrationReaderLiveness,
+			})
+			if err != nil {
+				if ctx.Err() == nil {
+					log.Fatalf("registration result reader setup failed: %v", err)
+				}
+				return registration.Result{}, err
+			}
+			if !readers.Add(registrationReader) {
+				return registration.Result{}, context.Canceled
+			}
+			defer registrationReader.Close()
+
+			flow := &registration.Flow{
+				Producer:     producer,
+				Consumer:     registrationReader,
+				Identity:     identity,
+				RequestTopic: cfg.TopicRegistrationRequest,
+				ResultTopic:  cfg.TopicRegistrationResult,
+				Health:       registrationHealth,
+				Logger:       logger,
+			}
+			return flow.Run(ctx)
+		}),
+		OnRegistered: []app.Runner{
+			&heartbeat.Heartbeat{
+				Producer:   producer,
+				Topic:      cfg.TopicHeartbeat,
+				Identity:   identity,
+				InstanceID: events.NewUUIDv4(),
+				StartedAt:  time.Now().UTC(),
+				Candles:    stats,
+				Metadata:   map[string]string{"version": cfg.ServiceVersion},
+				Logger:     logger,
+			},
+			app.RunnerFunc(func(ctx context.Context) {
+				candleReader, err := broker.NewKafkaConsumer(ctx, broker.ConsumerParams{
+					Brokers:  cfg.KafkaBootstrapServers,
+					Topic:    cfg.CandleTopic,
+					GroupID:  broker.GroupID(cfg.KafkaGroupID, "candles"),
+					Dialer:   dialer,
+					Logger:   logger,
+					Liveness: candleReaderLiveness,
+				})
+				if err != nil {
+					if ctx.Err() == nil {
+						log.Fatalf("candle reader setup failed: %v", err)
+					}
+					return
+				}
+				if !readers.Add(candleReader) {
+					return
+				}
+				candles.New(candleReader, logger, stats, candles.LogHandler{Logger: logger}).Run(ctx)
+			}),
+		},
 	}
 
+	serviceDone := make(chan struct{})
 	go func() {
-		registrationReader, readerErr := broker.NewKafkaConsumer(ctx, broker.ConsumerParams{
-			Brokers:  cfg.KafkaBootstrapServers,
-			Topic:    cfg.TopicRegistrationResult,
-			GroupID:  broker.GroupID(cfg.KafkaGroupID, "registration"),
-			Dialer:   dialer,
-			Logger:   logger,
-			Liveness: registrationReaderLiveness,
-		})
-		if readerErr != nil {
-			if ctx.Err() == nil {
-				log.Fatalf("registration result reader setup failed: %v", readerErr)
-			}
-			return
-		}
-		trackReader(registrationReader)
-
-		flow := &registration.Flow{
-			Producer:     producer,
-			Consumer:     registrationReader,
-			Identity:     identity,
-			RequestTopic: cfg.TopicRegistrationRequest,
-			ResultTopic:  cfg.TopicRegistrationResult,
-			Health:       registrationHealth,
-			Logger:       logger,
-		}
-
-		result, flowErr := flow.Run(ctx)
-		if flowErr != nil {
-			if ctx.Err() == nil {
-				logger.Error("registration flow failed", "error", flowErr.Error())
-			}
-			return
-		}
-
-		if result.Status != events.RegistrationStatusRegistered {
-			logger.Error("registration rejected by platform", "reason", result.Reason)
-			return
-		}
-
-		logger.Info("registration succeeded", "accountId", identity.AccountID)
-
-		candleConsumer := candles.New(nil, logger)
-
-		heartbeat := &registration.Heartbeat{
-			Producer:   producer,
-			Topic:      cfg.TopicHeartbeat,
-			Identity:   identity,
-			InstanceID: instanceID,
-			StartedAt:  startedAt,
-			Counters:   candleConsumer,
-			Logger:     logger,
-		}
-		go heartbeat.Run(ctx)
-
-		candleReader, candleErr := broker.NewKafkaConsumer(ctx, broker.ConsumerParams{
-			Brokers:  cfg.KafkaBootstrapServers,
-			Topic:    cfg.CandleTopic,
-			GroupID:  broker.GroupID(cfg.KafkaGroupID, "candles"),
-			Dialer:   dialer,
-			Logger:   logger,
-			Liveness: candleReaderLiveness,
-		})
-		if candleErr != nil {
-			if ctx.Err() == nil {
-				log.Fatalf("candle reader setup failed: %v", candleErr)
-			}
-			return
-		}
-		trackReader(candleReader)
-
-		candleConsumer.Consumer = candleReader
-		candleConsumer.Run(ctx)
+		defer close(serviceDone)
+		service.Run(ctx)
 	}()
 
 	select {
@@ -183,16 +175,18 @@ func main() {
 		log.Printf("shutdown complete")
 	}
 
+	stop()
+
+	select {
+	case <-serviceDone:
+	case <-time.After(shutdownTimeout):
+		log.Printf("background tasks did not stop within %s", shutdownTimeout)
+	}
+
+	readers.CloseAll()
 	if err := producer.Close(); err != nil {
 		log.Printf("producer close failed: %v", err)
 	}
-	readersMu.Lock()
-	for _, reader := range readers {
-		if err := reader.Close(); err != nil {
-			log.Printf("reader close failed: %v", err)
-		}
-	}
-	readersMu.Unlock()
 
 	os.Exit(0)
 }

@@ -1,12 +1,15 @@
-package registration
+package heartbeat
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/omsu-informational-systems/alexey-shishin/internal/account"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/events"
 )
 
@@ -17,6 +20,57 @@ type fakeCounters struct {
 
 func (c fakeCounters) ProcessedCandles() int             { return c.processed }
 func (c fakeCounters) LastProcessedSequenceNumber() *int { return c.lastSeq }
+
+type fakeRecommendations int
+
+func (r fakeRecommendations) PublishedRecommendations() int { return int(r) }
+
+type fakeProducer struct {
+	mu       sync.Mutex
+	produced []events.Envelope
+	topics   []string
+	keys     []string
+	failFor  int
+	signal   chan events.Envelope
+}
+
+func (p *fakeProducer) Produce(ctx context.Context, topic, key string, event events.Envelope) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.produced = append(p.produced, event)
+	p.topics = append(p.topics, topic)
+	p.keys = append(p.keys, key)
+	if p.signal != nil {
+		p.signal <- event
+	}
+	if len(p.produced) <= p.failFor {
+		return errors.New("broker unavailable")
+	}
+	return nil
+}
+
+func (p *fakeProducer) next(t *testing.T) events.Envelope {
+	t.Helper()
+	select {
+	case event := <-p.signal:
+		return event
+	case <-time.After(5 * time.Second):
+		t.Fatalf("event was not produced")
+		return events.Envelope{}
+	}
+}
+
+func testIdentity() account.Identity {
+	return account.Identity{
+		SecretKey:    "secret",
+		AccountID:    "acc-1",
+		AccountName:  "vwap-account",
+		GroupID:      "group-1",
+		StrategyID:   "strategy-1",
+		StrategyName: "vwap-reversion",
+		ServiceName:  "vwap-reversion",
+	}
+}
 
 type manualTicker struct {
 	ticks    chan time.Time
@@ -52,12 +106,14 @@ func TestHeartbeatSendPublishesUPWithIdentityAndCounters(t *testing.T) {
 	startedAt := time.Date(2026, 11, 27, 9, 0, 0, 0, time.UTC)
 	seq := 42
 	h := &Heartbeat{
-		Producer:   producer,
-		Topic:      "account.service.heartbeat",
-		Identity:   identity,
-		InstanceID: "instance-1",
-		StartedAt:  startedAt,
-		Counters:   fakeCounters{processed: 7, lastSeq: &seq},
+		Producer:        producer,
+		Topic:           "account.service.heartbeat",
+		Identity:        identity,
+		InstanceID:      "instance-1",
+		StartedAt:       startedAt,
+		Candles:         fakeCounters{processed: 7, lastSeq: &seq},
+		Recommendations: fakeRecommendations(3),
+		Metadata:        map[string]string{"version": "9.9.9"},
 	}
 
 	before := time.Now().UTC()
@@ -98,8 +154,15 @@ func TestHeartbeatSendPublishesUPWithIdentityAndCounters(t *testing.T) {
 	if payload.ProcessedCandles != 7 {
 		t.Fatalf("expected processedCandles 7, got %d", payload.ProcessedCandles)
 	}
-	if payload.PublishedRecommendations != 0 {
-		t.Fatalf("expected publishedRecommendations 0, got %d", payload.PublishedRecommendations)
+	if payload.PublishedRecommendations != 3 {
+		t.Fatalf("expected publishedRecommendations 3 from the counter, got %d", payload.PublishedRecommendations)
+	}
+	raw, err := json.Marshal(event)
+	if err != nil {
+		t.Fatalf("marshal envelope: %v", err)
+	}
+	if !strings.Contains(string(raw), `"metadata":{"version":"9.9.9"}`) {
+		t.Fatalf("expected metadata with version in the produced JSON, got %s", raw)
 	}
 	if payload.LastProcessedSequenceNumber == nil || *payload.LastProcessedSequenceNumber != 42 {
 		t.Fatalf("expected lastProcessedSequenceNumber 42, got %v", payload.LastProcessedSequenceNumber)
@@ -107,7 +170,7 @@ func TestHeartbeatSendPublishesUPWithIdentityAndCounters(t *testing.T) {
 }
 
 func TestHeartbeatSendKeepsSequenceNumberNullBeforeFirstCandle(t *testing.T) {
-	counterVariants := map[string]CandleCounters{
+	counterVariants := map[string]candleCounters{
 		"counters without candles": fakeCounters{},
 		"no counters at all":       nil,
 	}
@@ -121,7 +184,7 @@ func TestHeartbeatSendKeepsSequenceNumberNullBeforeFirstCandle(t *testing.T) {
 				Identity:   testIdentity(),
 				InstanceID: "instance-1",
 				StartedAt:  time.Now().UTC(),
-				Counters:   counters,
+				Candles:    counters,
 			}
 
 			h.send(context.Background())

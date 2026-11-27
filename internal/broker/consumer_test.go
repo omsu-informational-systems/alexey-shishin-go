@@ -143,11 +143,24 @@ func TestCommitRetriesOnTransientFailureThenSucceeds(t *testing.T) {
 	r := &fakeReader{commitFailTimes: 2}
 	c := newKafkaConsumer(r, "topic", "group", nil, nil, 5, time.Millisecond, time.Millisecond)
 
-	if err := c.Commit(context.Background(), kafka.Message{}); err != nil {
+	if err := c.Commit(context.Background(), messageFromKafka(kafkaMessageForTest())); err != nil {
 		t.Fatalf("expected success after retries, got %v", err)
 	}
 	if r.commitCalls != 3 {
 		t.Fatalf("expected 3 attempts, got %d", r.commitCalls)
+	}
+}
+
+func TestCommitRejectsMessageWithoutSourceAndNeverCallsReader(t *testing.T) {
+	r := &fakeReader{}
+	c := newKafkaConsumer(r, "topic", "group", nil, nil, 5, time.Millisecond, time.Millisecond)
+
+	err := c.Commit(context.Background(), NewMessage("topic", []byte("k"), []byte("v")))
+	if !errors.Is(err, ErrUncommittable) {
+		t.Fatalf("expected ErrUncommittable, got %v", err)
+	}
+	if r.commitCalls != 0 {
+		t.Fatalf("expected no CommitMessages call, got %d", r.commitCalls)
 	}
 }
 

@@ -7,21 +7,18 @@ import (
 	"io"
 	"log/slog"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
 	kafka "github.com/segmentio/kafka-go"
+
+	"github.com/omsu-informational-systems/alexey-shishin/internal/retry"
 )
 
 var ErrNoBrokers = errors.New("broker: no brokers configured")
 
-type Consumer interface {
-	Fetch(ctx context.Context) (kafka.Message, error)
-	Commit(ctx context.Context, msg kafka.Message) error
-	Prime(ctx context.Context) (kafka.Message, bool)
-	Ready() bool
-	Close() error
-}
+var ErrUncommittable = errors.New("broker: message has no source offset and cannot be committed")
 
 type messageReader interface {
 	FetchMessage(ctx context.Context) (kafka.Message, error)
@@ -36,7 +33,7 @@ type ConsumerParams struct {
 	GroupID     string
 	Dialer      *kafka.Dialer
 	Logger      *slog.Logger
-	Liveness    *LivenessChecker
+	Liveness    livenessRecorder
 	MaxAttempts int
 	BackoffMin  time.Duration
 	BackoffMax  time.Duration
@@ -50,8 +47,10 @@ type KafkaConsumer struct {
 	backoffMin  time.Duration
 	backoffMax  time.Duration
 	logger      *slog.Logger
-	liveness    *LivenessChecker
+	liveness    livenessRecorder
 	ready       atomic.Bool
+	closeOnce   sync.Once
+	closeErr    error
 }
 
 func NewKafkaConsumer(ctx context.Context, params ConsumerParams) (*KafkaConsumer, error) {
@@ -72,9 +71,21 @@ func NewKafkaConsumer(ctx context.Context, params ConsumerParams) (*KafkaConsume
 		GroupID:     params.GroupID,
 		Dialer:      params.Dialer,
 		StartOffset: kafka.FirstOffset,
+		ErrorLogger: errorLogger(params.Logger, params.Liveness, "consumer", params.Topic),
 	})
 
 	return newKafkaConsumer(reader, params.Topic, params.GroupID, params.Logger, params.Liveness, params.MaxAttempts, params.BackoffMin, params.BackoffMax), nil
+}
+
+func errorLogger(logger *slog.Logger, liveness livenessRecorder, role, topic string) kafka.LoggerFunc {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	return func(format string, args ...interface{}) {
+		err := fmt.Errorf(format, args...)
+		logger.Warn("kafka client error", "role", role, "topic", topic, "error", err.Error())
+		recordIfSet(liveness, err)
+	}
 }
 
 func awaitTopic(ctx context.Context, params ConsumerParams, verify func(context.Context) error) error {
@@ -87,8 +98,8 @@ func awaitTopic(ctx context.Context, params ConsumerParams, verify func(context.
 	for attempt := 1; ; attempt++ {
 		err := verify(ctx)
 		if err == nil {
-			if failed && params.Liveness != nil {
-				params.Liveness.Record(nil)
+			if failed {
+				recordIfSet(params.Liveness, nil)
 			}
 			return nil
 		}
@@ -97,20 +108,18 @@ func awaitTopic(ctx context.Context, params ConsumerParams, verify func(context.
 		}
 
 		failed = true
-		if params.Liveness != nil {
-			params.Liveness.Record(err)
-		}
-		delay := backoffDuration(attempt, params.BackoffMin, params.BackoffMax)
+		recordIfSet(params.Liveness, err)
+		delay := retry.Backoff(attempt, params.BackoffMin, params.BackoffMax)
 		logger.Warn("kafka topic check failed, retrying",
 			"topic", params.Topic, "attempt", attempt, "retryIn", delay.String(), "error", err.Error())
 
-		if sleepErr := sleepOrDone(ctx, delay); sleepErr != nil {
+		if sleepErr := retry.SleepOrDone(ctx, delay); sleepErr != nil {
 			return sleepErr
 		}
 	}
 }
 
-func newKafkaConsumer(reader messageReader, topic, groupID string, logger *slog.Logger, liveness *LivenessChecker, maxAttempts int, backoffMin, backoffMax time.Duration) *KafkaConsumer {
+func newKafkaConsumer(reader messageReader, topic, groupID string, logger *slog.Logger, liveness livenessRecorder, maxAttempts int, backoffMin, backoffMax time.Duration) *KafkaConsumer {
 	if maxAttempts <= 0 {
 		maxAttempts = defaultMaxAttempts
 	}
@@ -133,26 +142,22 @@ func (c *KafkaConsumer) log() *slog.Logger {
 	return slog.Default()
 }
 
-func (c *KafkaConsumer) Prime(ctx context.Context) (kafka.Message, bool) {
+func (c *KafkaConsumer) Prime(ctx context.Context) (Message, bool) {
 	msg, err := c.reader.FetchMessage(ctx)
 	if err != nil {
-		return kafka.Message{}, false
+		return Message{}, false
 	}
-	if c.liveness != nil {
-		c.liveness.Record(nil)
-	}
-	return msg, true
+	recordIfSet(c.liveness, nil)
+	return messageFromKafka(msg), true
 }
 
-func (c *KafkaConsumer) Fetch(ctx context.Context) (kafka.Message, error) {
+func (c *KafkaConsumer) Fetch(ctx context.Context) (Message, error) {
 	var lastErr error
 	for attempt := 1; attempt <= c.maxAttempts; attempt++ {
 		msg, err := c.reader.FetchMessage(ctx)
 		if err == nil {
-			if c.liveness != nil {
-				c.liveness.Record(nil)
-			}
-			return msg, nil
+			recordIfSet(c.liveness, nil)
+			return messageFromKafka(msg), nil
 		}
 		lastErr = err
 
@@ -166,22 +171,25 @@ func (c *KafkaConsumer) Fetch(ctx context.Context) (kafka.Message, error) {
 		if attempt == c.maxAttempts {
 			break
 		}
-		if sleepErr := sleepOrDone(ctx, backoffDuration(attempt, c.backoffMin, c.backoffMax)); sleepErr != nil {
+		if sleepErr := retry.SleepOrDone(ctx, retry.Backoff(attempt, c.backoffMin, c.backoffMax)); sleepErr != nil {
 			lastErr = sleepErr
 			break
 		}
 	}
 
-	if c.liveness != nil && ctx.Err() == nil {
-		c.liveness.Record(lastErr)
+	if ctx.Err() == nil {
+		recordIfSet(c.liveness, lastErr)
 	}
-	return kafka.Message{}, fmt.Errorf("broker: fetch from %s: %w", c.topic, lastErr)
+	return Message{}, fmt.Errorf("broker: fetch from %s: %w", c.topic, lastErr)
 }
 
-func (c *KafkaConsumer) Commit(ctx context.Context, msg kafka.Message) error {
+func (c *KafkaConsumer) Commit(ctx context.Context, msg Message) error {
+	if !msg.committable() {
+		return ErrUncommittable
+	}
 	var lastErr error
 	for attempt := 1; attempt <= c.maxAttempts; attempt++ {
-		lastErr = c.reader.CommitMessages(ctx, msg)
+		lastErr = c.reader.CommitMessages(ctx, msg.source)
 		if lastErr == nil {
 			return nil
 		}
@@ -196,7 +204,7 @@ func (c *KafkaConsumer) Commit(ctx context.Context, msg kafka.Message) error {
 		if attempt == c.maxAttempts {
 			break
 		}
-		if sleepErr := sleepOrDone(ctx, backoffDuration(attempt, c.backoffMin, c.backoffMax)); sleepErr != nil {
+		if sleepErr := retry.SleepOrDone(ctx, retry.Backoff(attempt, c.backoffMin, c.backoffMax)); sleepErr != nil {
 			lastErr = sleepErr
 			break
 		}
@@ -217,7 +225,13 @@ func (c *KafkaConsumer) Ready() bool {
 }
 
 func (c *KafkaConsumer) Close() error {
-	return c.reader.Close()
+	c.closeOnce.Do(func() {
+		c.closeErr = c.reader.Close()
+		if c.closeErr == nil {
+			recordIfSet(c.liveness, nil)
+		}
+	})
+	return c.closeErr
 }
 
 func verifyTopicExists(ctx context.Context, dialer *kafka.Dialer, brokers []string, topic string) error {

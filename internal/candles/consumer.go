@@ -5,10 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"sync"
 	"time"
-
-	kafka "github.com/segmentio/kafka-go"
 
 	"github.com/omsu-informational-systems/alexey-shishin/internal/broker"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/events"
@@ -19,32 +16,23 @@ const (
 	defaultFetchRetryBackoff = time.Second
 )
 
-type instrumentKey struct {
-	runID  string
-	ticker string
+type messageSource interface {
+	Fetch(ctx context.Context) (broker.Message, error)
+	Commit(ctx context.Context, msg broker.Message) error
 }
 
-type instrumentState struct {
-	lastSequenceNumber int64
-	lastCandleTime     time.Time
+type Handler interface {
+	HandleCandle(ctx context.Context, env events.Envelope, c events.CandleClosedPayload) error
 }
 
 type Consumer struct {
-	Consumer broker.Consumer
+	Source   messageSource
+	Handlers []Handler
 	Logger   *slog.Logger
-
-	mu        sync.Mutex
-	states    map[instrumentKey]*instrumentState
-	processed int64
-	lastSeq   *int64
 }
 
-func New(consumer broker.Consumer, logger *slog.Logger) *Consumer {
-	return &Consumer{
-		Consumer: consumer,
-		Logger:   logger,
-		states:   make(map[instrumentKey]*instrumentState),
-	}
+func New(source messageSource, logger *slog.Logger, handlers ...Handler) *Consumer {
+	return &Consumer{Source: source, Handlers: handlers, Logger: logger}
 }
 
 func (c *Consumer) log() *slog.Logger {
@@ -62,7 +50,7 @@ func (c *Consumer) Run(ctx context.Context) {
 		default:
 		}
 
-		msg, err := c.Consumer.Fetch(ctx)
+		msg, err := c.Source.Fetch(ctx)
 		if err != nil {
 			if ctx.Err() != nil {
 				return
@@ -83,7 +71,7 @@ func (c *Consumer) Run(ctx context.Context) {
 	}
 }
 
-func (c *Consumer) handle(ctx context.Context, msg kafka.Message) error {
+func (c *Consumer) handle(ctx context.Context, msg broker.Message) error {
 	var envelope events.Envelope
 	if err := json.Unmarshal(msg.Value, &envelope); err != nil {
 		return fmt.Errorf("candles: decode envelope: %w", err)
@@ -92,7 +80,7 @@ func (c *Consumer) handle(ctx context.Context, msg kafka.Message) error {
 	if envelope.EventType != eventTypeCandleClosed {
 		c.log().Debug("candle consumer skipped unexpected event type",
 			"eventId", envelope.EventID, "eventType", envelope.EventType)
-		if err := c.Consumer.Commit(ctx, msg); err != nil {
+		if err := c.Source.Commit(ctx, msg); err != nil {
 			return fmt.Errorf("candles: commit skipped event: %w", err)
 		}
 		return nil
@@ -103,58 +91,14 @@ func (c *Consumer) handle(ctx context.Context, msg kafka.Message) error {
 		return fmt.Errorf("candles: decode payload: %w", err)
 	}
 
-	c.record(payload)
+	for _, handler := range c.Handlers {
+		if err := handler.HandleCandle(ctx, envelope, payload); err != nil {
+			return fmt.Errorf("candles: handler: %w", err)
+		}
+	}
 
-	c.log().Info("candle closed",
-		"eventId", envelope.EventID,
-		"correlationId", envelope.CorrelationID,
-		"runId", payload.RunID,
-		"ticker", payload.Instrument.Ticker,
-		"sequenceNumber", payload.SequenceNumber,
-	)
-
-	if err := c.Consumer.Commit(ctx, msg); err != nil {
+	if err := c.Source.Commit(ctx, msg); err != nil {
 		return fmt.Errorf("candles: commit: %w", err)
 	}
 	return nil
-}
-
-func (c *Consumer) record(payload events.CandleClosedPayload) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	key := instrumentKey{runID: payload.RunID, ticker: payload.Instrument.Ticker}
-	state, ok := c.states[key]
-	if !ok {
-		state = &instrumentState{}
-		c.states[key] = state
-	}
-	state.lastSequenceNumber = payload.SequenceNumber
-	state.lastCandleTime = payload.CandleTime
-
-	c.processed++
-	seq := payload.SequenceNumber
-	c.lastSeq = &seq
-}
-
-func (c *Consumer) ProcessedCandles() int {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return int(c.processed)
-}
-
-func (c *Consumer) LastProcessedSequenceNumber() *int {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.lastSeq == nil {
-		return nil
-	}
-	v := int(*c.lastSeq)
-	return &v
-}
-
-func (c *Consumer) TrackedInstruments() int {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return len(c.states)
 }

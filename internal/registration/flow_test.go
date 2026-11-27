@@ -1,15 +1,18 @@
 package registration
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	kafka "github.com/segmentio/kafka-go"
-
+	"github.com/omsu-informational-systems/alexey-shishin/internal/account"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/broker"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/events"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/health"
 )
@@ -44,6 +47,23 @@ func (p *fakeProducer) Produce(ctx context.Context, topic, key string, event eve
 
 func (p *fakeProducer) Close() error { return nil }
 
+func (p *fakeProducer) producedCount() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.produced)
+}
+
+func waitFor(t *testing.T, cond func() bool, timeout time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("condition not met within %v", timeout)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
 func (p *fakeProducer) next(t *testing.T) events.Envelope {
 	t.Helper()
 	select {
@@ -60,23 +80,24 @@ type fakeConsumer struct {
 	ready       bool
 	readyAfter  int
 	readyChecks int
-	queue       []kafka.Message
-	msgs        chan kafka.Message
+	readyCalls  int
+	queue       []broker.Message
+	msgs        chan broker.Message
 	fetchErr    error
-	commits     []kafka.Message
+	commits     []broker.Message
 	commitErr   error
 	fetchCalls  int
 	primeCalls  int
-	primedMsg   *kafka.Message
+	primedMsg   *broker.Message
 }
 
-func (c *fakeConsumer) Fetch(ctx context.Context) (kafka.Message, error) {
+func (c *fakeConsumer) Fetch(ctx context.Context) (broker.Message, error) {
 	if c.msgs != nil {
 		select {
 		case msg := <-c.msgs:
 			return msg, nil
 		case <-ctx.Done():
-			return kafka.Message{}, ctx.Err()
+			return broker.Message{}, ctx.Err()
 		}
 	}
 	c.mu.Lock()
@@ -85,36 +106,43 @@ func (c *fakeConsumer) Fetch(ctx context.Context) (kafka.Message, error) {
 	if c.fetchErr != nil {
 		err := c.fetchErr
 		c.fetchErr = nil
-		return kafka.Message{}, err
+		return broker.Message{}, err
 	}
 	if len(c.queue) == 0 {
-		return kafka.Message{}, errors.New("no more fake messages queued")
+		return broker.Message{}, errors.New("no more fake messages queued")
 	}
 	msg := c.queue[0]
 	c.queue = c.queue[1:]
 	return msg, nil
 }
 
-func (c *fakeConsumer) Prime(ctx context.Context) (kafka.Message, bool) {
+func (c *fakeConsumer) Prime(ctx context.Context) (broker.Message, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.primeCalls++
 	if c.primedMsg != nil {
 		return *c.primedMsg, true
 	}
-	return kafka.Message{}, false
+	return broker.Message{}, false
 }
 
-func (c *fakeConsumer) Commit(ctx context.Context, msg kafka.Message) error {
+func (c *fakeConsumer) Commit(ctx context.Context, msg broker.Message) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.commits = append(c.commits, msg)
 	return c.commitErr
 }
 
+func (c *fakeConsumer) readyCheckCount() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.readyCalls
+}
+
 func (c *fakeConsumer) Ready() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.readyCalls++
 	if !c.ready && c.readyAfter > 0 {
 		c.readyChecks++
 		c.ready = c.readyChecks > c.readyAfter
@@ -149,8 +177,8 @@ func awaitOutcome(t *testing.T, out <-chan flowOutcome) flowOutcome {
 	}
 }
 
-func testIdentity() Identity {
-	return Identity{
+func testIdentity() account.Identity {
+	return account.Identity{
 		SecretKey:    "secret",
 		AccountID:    "acc-1",
 		AccountName:  "vwap-account",
@@ -161,7 +189,7 @@ func testIdentity() Identity {
 	}
 }
 
-func encodeResult(t *testing.T, causationID, accountID string, status events.RegistrationStatus, reason string) kafka.Message {
+func encodeResult(t *testing.T, causationID, accountID string, status events.RegistrationStatus, reason string) broker.Message {
 	t.Helper()
 	payload := events.RegistrationResultPayload{
 		AccountID: accountID,
@@ -173,19 +201,19 @@ func encodeResult(t *testing.T, causationID, accountID string, status events.Reg
 	if err != nil {
 		t.Fatalf("marshal fixture envelope: %v", err)
 	}
-	return kafka.Message{Topic: "account.registration.result", Value: raw}
+	return broker.Message{Topic: "account.registration.result", Value: raw}
 }
 
-func encodeEnvelope(t *testing.T, env events.Envelope) kafka.Message {
+func encodeEnvelope(t *testing.T, env events.Envelope) broker.Message {
 	t.Helper()
 	raw, err := json.Marshal(env)
 	if err != nil {
 		t.Fatalf("marshal fixture envelope: %v", err)
 	}
-	return kafka.Message{Topic: "account.registration.result", Value: raw}
+	return broker.Message{Topic: "account.registration.result", Value: raw}
 }
 
-func assertOnlyCommitted(t *testing.T, consumer *fakeConsumer, want kafka.Message) {
+func assertOnlyCommitted(t *testing.T, consumer *fakeConsumer, want broker.Message) {
 	t.Helper()
 	consumer.mu.Lock()
 	defer consumer.mu.Unlock()
@@ -215,18 +243,6 @@ func TestFlowWaitsForReadinessBeforePublishing(t *testing.T) {
 	consumer := &fakeConsumer{ready: false}
 	flow := baseFlow(producer, consumer)
 
-	go func() {
-		time.Sleep(10 * time.Millisecond)
-		consumer.mu.Lock()
-		consumer.ready = true
-		consumer.queue = append(consumer.queue, kafka.Message{})
-		consumer.mu.Unlock()
-	}()
-
-	consumer.mu.Lock()
-	consumer.queue = nil
-	consumer.mu.Unlock()
-
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 
@@ -236,13 +252,15 @@ func TestFlowWaitsForReadinessBeforePublishing(t *testing.T) {
 		close(done)
 	}()
 
-	time.Sleep(3 * time.Millisecond)
-	producer.mu.Lock()
-	publishedBeforeReady := len(producer.produced) > 0
-	producer.mu.Unlock()
-	if publishedBeforeReady {
+	waitFor(t, func() bool { return consumer.readyCheckCount() > 0 }, 2*time.Second)
+	if producer.producedCount() != 0 {
 		t.Fatalf("expected no publish before consumer became ready")
 	}
+
+	consumer.mu.Lock()
+	consumer.ready = true
+	consumer.mu.Unlock()
+	waitFor(t, func() bool { return producer.producedCount() == 1 }, 2*time.Second)
 
 	cancel()
 	<-done
@@ -252,15 +270,17 @@ func TestFlowRegisteredPathMarksHealthUPAndStartsNothingElse(t *testing.T) {
 	producer := &fakeProducer{}
 	consumer := &fakeConsumer{ready: true}
 	flow := baseFlow(producer, consumer)
+	var logs bytes.Buffer
+	flow.Logger = slog.New(slog.NewTextHandler(&logs, nil))
 
-	var resultMsg kafka.Message
+	var resultMsg broker.Message
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 
 	outcomeCh := runFlow(ctx, flow)
 
-	time.Sleep(10 * time.Millisecond)
+	waitFor(t, func() bool { return producer.producedCount() >= 1 }, 2*time.Second)
 	producer.mu.Lock()
 	if len(producer.produced) != 1 {
 		producer.mu.Unlock()
@@ -288,6 +308,14 @@ func TestFlowRegisteredPathMarksHealthUPAndStartsNothingElse(t *testing.T) {
 		t.Fatalf("expected registration health UP, got %s", status)
 	}
 
+	out := logs.String()
+	if !strings.Contains(out, "registration succeeded") || !strings.Contains(out, "accountId="+flow.Identity.AccountID) {
+		t.Fatalf("expected success log with accountId, got: %s", out)
+	}
+	if strings.Contains(out, flow.Identity.SecretKey) {
+		t.Fatalf("log leaks secret key")
+	}
+
 	consumer.mu.Lock()
 	commitCount := len(consumer.commits)
 	consumer.mu.Unlock()
@@ -306,7 +334,7 @@ func TestFlowRejectedPathMarksHealthDownWithReason(t *testing.T) {
 
 	outcomeCh := runFlow(ctx, flow)
 
-	time.Sleep(10 * time.Millisecond)
+	waitFor(t, func() bool { return producer.producedCount() >= 1 }, 2*time.Second)
 	producer.mu.Lock()
 	requestEventID := producer.produced[0].EventID
 	producer.mu.Unlock()
@@ -353,7 +381,7 @@ func TestFlowDoesNotCommitForeignMessagesAndCommitsOnlyOwn(t *testing.T) {
 
 	outcomeCh := runFlow(ctx, flow)
 
-	time.Sleep(10 * time.Millisecond)
+	waitFor(t, func() bool { return producer.producedCount() >= 1 }, 2*time.Second)
 	producer.mu.Lock()
 	requestEventID := producer.produced[0].EventID
 	producer.mu.Unlock()
@@ -383,12 +411,12 @@ func TestFlowDoesNotCommitIrrelevantMessages(t *testing.T) {
 
 	outcomeCh := runFlow(ctx, flow)
 
-	time.Sleep(10 * time.Millisecond)
+	waitFor(t, func() bool { return producer.producedCount() >= 1 }, 2*time.Second)
 	producer.mu.Lock()
 	requestEventID := producer.produced[0].EventID
 	producer.mu.Unlock()
 
-	malformedEnvelope := kafka.Message{Value: []byte("not-json")}
+	malformedEnvelope := broker.Message{Value: []byte("not-json")}
 	wrongEventType := encodeEnvelope(t, events.NewEnvelope("account.registration.request", "corr-x", "platform", &requestEventID, events.RegistrationResultPayload{
 		AccountID: "acc-1",
 		Status:    events.RegistrationStatusRegistered,
@@ -435,7 +463,7 @@ func TestFlowSkipsWithoutCommitAForeignMessagePickedUpDuringPriming(t *testing.T
 
 	outcomeCh := runFlow(ctx, flow)
 
-	time.Sleep(10 * time.Millisecond)
+	waitFor(t, func() bool { return producer.producedCount() >= 1 }, 2*time.Second)
 	producer.mu.Lock()
 	requestEventID := producer.produced[0].EventID
 	producer.mu.Unlock()
@@ -468,7 +496,7 @@ func TestFlowRetriesOnTransientFetchErrorWithoutCrashing(t *testing.T) {
 		resultCh <- res
 	}()
 
-	time.Sleep(10 * time.Millisecond)
+	waitFor(t, func() bool { return producer.producedCount() >= 1 }, 2*time.Second)
 	producer.mu.Lock()
 	requestEventID := producer.produced[0].EventID
 	producer.mu.Unlock()

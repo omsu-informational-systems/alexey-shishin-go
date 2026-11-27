@@ -1,11 +1,9 @@
 package broker
 
 import (
-	"context"
 	"errors"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestNewDialerBuildsSCRAMSHA256Mechanism(t *testing.T) {
@@ -95,32 +93,5 @@ func TestGroupIDAddsSuffixKeepingBaseUnique(t *testing.T) {
 	}
 	if candles != "student-vwap.candles" {
 		t.Fatalf("unexpected candles group id: %q", candles)
-	}
-}
-
-func TestBackoffDurationGrowsExponentiallyAndCaps(t *testing.T) {
-	min := 100 * time.Millisecond
-	max := 1 * time.Second
-
-	if got := backoffDuration(1, min, max); got != min {
-		t.Fatalf("attempt 1: expected %v, got %v", min, got)
-	}
-	if got := backoffDuration(2, min, max); got != 2*min {
-		t.Fatalf("attempt 2: expected %v, got %v", 2*min, got)
-	}
-	if got := backoffDuration(3, min, max); got != 4*min {
-		t.Fatalf("attempt 3: expected %v, got %v", 4*min, got)
-	}
-	if got := backoffDuration(10, min, max); got != max {
-		t.Fatalf("attempt 10: expected capped at %v, got %v", max, got)
-	}
-}
-
-func TestSleepOrDoneReturnsContextErrorWhenCancelled(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-
-	if err := sleepOrDone(ctx, time.Second); err == nil {
-		t.Fatalf("expected context error, got nil")
 	}
 }
