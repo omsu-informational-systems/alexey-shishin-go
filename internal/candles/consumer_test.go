@@ -94,6 +94,59 @@ func TestHandleParsesPayloadKeepingDecimalFieldsAsStrings(t *testing.T) {
 	}
 }
 
+func TestHandleSkipsAndCommitsEventsOfOtherTypes(t *testing.T) {
+	var logBuf bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&logBuf, nil))
+
+	fc := &fakeConsumer{}
+	c := New(fc, logger)
+
+	foreign := events.NewEnvelope("market.candle.opened", "corr-1", "platform", nil, events.CandleClosedPayload{
+		RunID:          "run-1",
+		Instrument:     events.Instrument{Ticker: "SBER"},
+		SequenceNumber: 9,
+	})
+	raw, err := json.Marshal(foreign)
+	if err != nil {
+		t.Fatalf("marshal fixture: %v", err)
+	}
+	msg := kafka.Message{Topic: "market.candle.closed", Value: raw}
+
+	if err := c.handle(context.Background(), msg); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if c.ProcessedCandles() != 0 {
+		t.Fatalf("expected foreign event type not to be counted, got %d", c.ProcessedCandles())
+	}
+	if seq := c.LastProcessedSequenceNumber(); seq != nil {
+		t.Fatalf("expected no last sequence number, got %d", *seq)
+	}
+	if c.TrackedInstruments() != 0 {
+		t.Fatalf("expected foreign event type not to create instrument state, got %d", c.TrackedInstruments())
+	}
+	if strings.Contains(logBuf.String(), "candle closed") {
+		t.Fatalf("expected foreign event type not to be logged as a closed candle, got: %s", logBuf.String())
+	}
+	if len(fc.commits) != 1 {
+		t.Fatalf("expected the skipped message to be committed, got %d commits", len(fc.commits))
+	}
+}
+
+func TestHandleReturnsErrorWhenCommitOfSkippedEventFails(t *testing.T) {
+	fc := &fakeConsumer{commitErr: errors.New("commit failed")}
+	c := New(fc, nil)
+
+	raw, err := json.Marshal(events.NewEnvelope("something.else", "corr-1", "platform", nil, map[string]string{}))
+	if err != nil {
+		t.Fatalf("marshal fixture: %v", err)
+	}
+
+	if err := c.handle(context.Background(), kafka.Message{Value: raw}); err == nil {
+		t.Fatalf("expected the commit failure to surface")
+	}
+}
+
 func TestHandleSeparatesStateByRunIDAndTicker(t *testing.T) {
 	fc := &fakeConsumer{}
 	c := New(fc, nil)

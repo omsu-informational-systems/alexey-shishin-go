@@ -14,7 +14,10 @@ import (
 	"github.com/omsu-informational-systems/alexey-shishin/internal/events"
 )
 
-const defaultFetchRetryBackoff = time.Second
+const (
+	eventTypeCandleClosed    = "market.candle.closed"
+	defaultFetchRetryBackoff = time.Second
+)
 
 type instrumentKey struct {
 	runID  string
@@ -84,6 +87,15 @@ func (c *Consumer) handle(ctx context.Context, msg kafka.Message) error {
 	var envelope events.Envelope
 	if err := json.Unmarshal(msg.Value, &envelope); err != nil {
 		return fmt.Errorf("candles: decode envelope: %w", err)
+	}
+
+	if envelope.EventType != eventTypeCandleClosed {
+		c.log().Debug("candle consumer skipped unexpected event type",
+			"eventId", envelope.EventID, "eventType", envelope.EventType)
+		if err := c.Consumer.Commit(ctx, msg); err != nil {
+			return fmt.Errorf("candles: commit skipped event: %w", err)
+		}
+		return nil
 	}
 
 	var payload events.CandleClosedPayload
