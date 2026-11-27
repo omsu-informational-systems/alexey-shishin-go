@@ -11,8 +11,10 @@ package "internal" {
   [HTTP Server (/health)] as HttpServer
   [Health Registry] as HealthRegistry
   [Config] as Config
+  [Application\n(internal/app)] as App
   [Kafka Connector\n(internal/broker)] as Broker
-  [Registration & Heartbeat\n(internal/registration)] as Registration
+  [Registration\n(internal/registration)] as Registration
+  [Heartbeat\n(internal/heartbeat)] as Heartbeat
   [Candle Consumer\n(internal/candles)] as Candles
   [Event Envelope / Models\n(internal/events)] as Events
 }
@@ -22,23 +24,29 @@ package "internal" {
 Main --> Config : читает env
 Main --> HttpServer : запускает
 Main --> Broker : строит Dialer/Transport,\nProducer/Consumer
-Main --> Registration : запускает flow + heartbeat
-Main --> Candles : запускает после REGISTERED
+Main --> App : собирает зависимости
+
+App --> Registration : регистрирует
+App --> Heartbeat : запускает после REGISTERED
+App --> Candles : запускает после REGISTERED
 
 HttpServer --> HealthRegistry : агрегирует статус
 
 Registration --> HealthRegistry : checker "registration"
-Broker --> HealthRegistry : checkers "heartbeat-producer",\n"registration-reader", "candle-reader"
+Broker --> HealthRegistry : checkers "kafka-producer",\n"registration-reader", "candle-reader"
 
 Registration --> Broker : Producer / Consumer
+Heartbeat --> Broker : Producer
 Candles --> Broker : Consumer
+Heartbeat --> Candles : счётчики свечей
 
 Registration --> Events : строит/разбирает Envelope
-Candles --> Events : строит/разбирает Envelope
+Heartbeat --> Events : строит Envelope
+Candles --> Events : разбирает Envelope
 
 Broker --> KafkaCloud : SASL_SSL / SCRAM-SHA-256
 
-Candles ..> Strategy : processedCandles\n(вход для будущей стратегии)
+Candles ..> Strategy : candles.Handler\n(вход для будущей стратегии)
 Strategy ..> Broker : публикация рекомендаций\n(вне объёма Задания 2)
 
 @enduml

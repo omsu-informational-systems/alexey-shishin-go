@@ -82,14 +82,23 @@ Kafka-подсистем. Сервис регистрируется на пла�
 - HTTP-сервер и слой конфигурации (`internal/httpserver`, `internal/config`).
 - Подсистема проверки состояния (`internal/health`) и её расширяемый интерфейс
 `Checker`, теперь используемый четырьмя реализациями: `registration`
-(`internal/registration`) и `heartbeat-producer`/`registration-reader`/
+(`internal/registration`) и `kafka-producer`/`registration-reader`/
 `candle-reader` (`internal/broker`).
 - Kafka-клиент (`internal/broker`): SASL_SSL/SCRAM-SHA-256,
-producer/consumer с ручным commit, retry+backoff на транзиентных ошибках.
+producer/consumer с ручным commit, собственный тип `broker.Message` (kafka-go
+не протекает в доменные пакеты); retry+backoff на транзиентных ошибках
+(`internal/retry`).
 - Модели событий и обёртка-конверт (`internal/events`).
-- Регистрация сервиса на платформе и heartbeat (`internal/registration`).
-- Приём рыночных свечей `market.candle.closed` со структурным логированием
-(`internal/candles`).
+- Идентичность студента/стратегии/сервиса (`internal/account`).
+- Регистрация сервиса на платформе (`internal/registration`).
+- Heartbeat (`internal/heartbeat`): счётчики берёт через узкие интерфейсы
+`candleCounters`/`recommendationCounter`, объявленные на своей стороне.
+- Приём рыночных свечей `market.candle.closed` (`internal/candles`): цикл
+чтения вызывает цепочку `candles.Handler` (`LogHandler` — структурный лог,
+`Stats` — счётчики), commit — после успеха всех обработчиков. Будущая
+публикация `HOLD` подключается новым `Handler` без правки потребителя.
+- Сценарий запуска (`internal/app`): регистрация, затем heartbeat и приём
+свечей только после `REGISTERED`; при `REJECTED` ничего не стартует.
 - Процесс сборки, контейнеризация, конфигурация через переменные окружения.
 
 **Не входит в сервис (сейчас):**
@@ -140,12 +149,14 @@ producer/consumer с ручным commit, retry+backoff на транзиент�
 | Компонент                                              | Назначение                                   | Зона ответственности                                                                                                   | Статус                                                                                                 |
 | ------------------------------------------------------ | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | HTTP-сервер (`internal/httpserver`)                    | Приём HTTP-запросов, роутинг, таймауты       | Регистрация маршрутов, graceful shutdown                                                                               | реализован                                                                                             |
-| Health-подсистема (`internal/health`)                  | Агрегация статуса сервиса и его зависимостей | Интерфейс `Checker`, правило агрегации статуса                                                                         | реализован, 4 checker'а (`registration`, `heartbeat-producer`, `registration-reader`, `candle-reader`) |
+| Health-подсистема (`internal/health`)                  | Агрегация статуса сервиса и его зависимостей | Интерфейс `Checker`, правило агрегации статуса                                                                         | реализован, 4 checker'а (`registration`, `kafka-producer`, `registration-reader`, `candle-reader`) |
 | Конфигурация (`internal/config`)                       | Чтение параметров среды                      | `PORT`, `SERVICE_NAME`, `SERVICE_VERSION`, Kafka- и account-переменные                                                 | реализован, `Load() (Config, error)` без `os.Exit` внутри                                              |
 | Event Envelope / Models (`internal/events`)            | Общий конверт события и 4 payload-модели     | UUIDv4 на `crypto/rand`, decimal-поля свечи как строки                                                                 | реализован                                                                                             |
 | Kafka Connector (`internal/broker`)                    | Транспорт к `omsu.7bits.it:9094`             | `kafka.Dialer`/`kafka.Transport` с SASL SCRAM-SHA-256, producer/consumer с ручным commit, retry+backoff, health-чекеры | реализован (`github.com/segmentio/kafka-go`, без cgo)                                                  |
-| Registration &amp; Heartbeat (`internal/registration`) | Регистрация сервиса, heartbeat               | Flow читателя→publish→матчинг ответа, тикер \~5 с                                                                      | реализован                                                                                             |
-| Candle Consumer (`internal/candles`)                   | Приём `market.candle.closed`                 | Структурный лог, состояние по `runId+ticker`                                                                           | реализован                                                                                             |
+| Registration (`internal/registration`)                 | Регистрация сервиса                          | Flow читателя→publish→матчинг ответа, повтор запроса                                                                   | реализован                                                                                             |
+| Heartbeat (`internal/heartbeat`)                       | Периодический heartbeat                      | Тикер \~5 с, счётчики через узкие интерфейсы, `metadata`                                                               | реализован                                                                                             |
+| Candle Consumer (`internal/candles`)                   | Приём `market.candle.closed`                 | Цикл чтения + цепочка `Handler` (`LogHandler`, `Stats`), commit после всех обработчиков                                | реализован                                                                                             |
+| Application (`internal/app`)                           | Сценарий запуска                             | Регистрация → запуск heartbeat и свечей только после `REGISTERED`                                                       | реализован                                                                                             |
 | Strategy Engine                                        | Расчёт VWAP, публикация рекомендаций         | —                                                                                                                      | **предусмотрено, не реализовано** — следующее задание                                                  |
 | БД                                                     | Хранение состояния стратегии/истории         | —                                                                                                                      | **предусмотрено, не реализовано** в этой итерации                                                      |
 

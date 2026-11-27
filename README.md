@@ -54,10 +54,19 @@ Go, без cgo/librdkafka).
 
 ## Сборка и запуск без IDE
 
+Сначала подготовьте переменные окружения — без них сервис завершится на старте:
+
+```
+cp .env.example .env
+```
+
+Заполните значения в `.env`.
+
 Локально:
 
 ```
 go build ./cmd/service
+set -a; . ./.env; set +a
 ./service
 ```
 
@@ -65,10 +74,10 @@ go build ./cmd/service
 
 ```
 docker build -t vwap-reversion .
-docker run --rm -p 8080:8080 vwap-reversion
+docker run --rm --env-file .env -p 8080:8080 vwap-reversion
 ```
 
-Остановка (graceful shutdown по SIGTERM): `docker stop [[ORCA_RICH_MD:f30fbdbe72eb254c0a4123d6a6182d2b:inline-html:%3Ccontainer_id%3E]]`.
+Остановка (graceful shutdown по SIGTERM): `docker stop <container_id>`.
 
 ## Проверка состояния
 
@@ -83,7 +92,7 @@ curl -i localhost:8080/health
   "version": "0.1.0",
   "components": {
     "registration": {"status": "UP"},
-    "heartbeat-producer": {"status": "UP"},
+    "kafka-producer": {"status": "UP"},
     "registration-reader": {"status": "UP"},
     "candle-reader": {"status": "UP"}
   }
@@ -92,7 +101,7 @@ curl -i localhost:8080/health
 
 Компонент `registration` отражает исход регистрации на платформе
 (`UNKNOWN` до ответа, `UP` после `REGISTERED`, `DOWN` с `details=reason`
-после `REJECTED`). `heartbeat-producer`/`registration-reader`/
+после `REJECTED`). `kafka-producer`/`registration-reader`/
 `candle-reader` — отдельные чекеры транспортного уровня Kafka: здоровый
 heartbeat не маскирует сломанный приём свечей, у каждого канала свой статус.
 `/health` доступен без заголовка `Authorization`.
