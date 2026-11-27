@@ -37,13 +37,16 @@ func TestLivenessCheckerDownAfterFailureDoesNotMaskOthers(t *testing.T) {
 
 	heartbeat.Record(nil)
 	registration.Record(nil)
-	candles.Record(errors.New("connection refused"))
+	candles.Record(errors.New("dial tcp 10.0.0.1:9094: connection refused"))
 
 	registry := health.NewRegistry(heartbeat, registration, candles)
 	report := registry.Aggregate(context.Background())
 
 	if report.Components["candle-reader"].Status != health.StatusDOWN {
 		t.Fatalf("expected candle-reader DOWN, got %v", report.Components["candle-reader"])
+	}
+	if report.Components["candle-reader"].Details != unavailableDetails {
+		t.Fatalf("expected generic details without the client error, got %q", report.Components["candle-reader"].Details)
 	}
 	if report.Components["kafka-producer"].Status != health.StatusUP {
 		t.Fatalf("expected kafka-producer to remain UP despite candle-reader failure, got %v", report.Components["kafka-producer"])

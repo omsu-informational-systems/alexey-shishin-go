@@ -18,10 +18,11 @@ func TestErrorLoggerLogsWarnAndRecordsLivenessError(t *testing.T) {
 	errorLogger(logger, liveness, "consumer", "topic-a")("partition read failed: %v", "connection refused")
 
 	status, detail := liveness.Check(context.Background())
-	if status != "DOWN" || !strings.Contains(detail, "connection refused") {
-		t.Fatalf("expected DOWN with cause, got %v %q", status, detail)
+	if status != "DOWN" || detail != unavailableDetails {
+		t.Fatalf("expected DOWN with generic details, got %v %q", status, detail)
 	}
-	if !strings.Contains(buf.String(), "level=WARN") || !strings.Contains(buf.String(), "topic-a") {
+	if !strings.Contains(buf.String(), "level=WARN") || !strings.Contains(buf.String(), "topic-a") ||
+		!strings.Contains(buf.String(), "connection refused") {
 		t.Fatalf("unexpected log: %s", buf.String())
 	}
 }

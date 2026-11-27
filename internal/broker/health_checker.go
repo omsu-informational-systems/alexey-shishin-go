@@ -7,6 +7,8 @@ import (
 	"github.com/omsu-informational-systems/alexey-shishin/internal/health"
 )
 
+const unavailableDetails = "broker unavailable"
+
 type livenessState struct {
 	recorded bool
 	err      error
@@ -37,7 +39,7 @@ func (c *LivenessChecker) Check(ctx context.Context) (health.Status, string) {
 		return health.StatusUNKNOWN, ""
 	}
 	if s.err != nil {
-		return health.StatusDOWN, s.err.Error()
+		return health.StatusDOWN, unavailableDetails
 	}
 	return health.StatusUP, ""
 }

@@ -49,8 +49,8 @@ func TestAwaitTopicRetriesUntilBrokerIsBackAndMarksLivenessDownMeanwhile(t *test
 		if status != "DOWN" {
 			t.Fatalf("retry %d: expected liveness DOWN while the broker is unreachable, got %s", i+1, status)
 		}
-		if detailsDuringRetries[i] != "broker unreachable" {
-			t.Fatalf("retry %d: expected the failure as details, got %q", i+1, detailsDuringRetries[i])
+		if detailsDuringRetries[i] != unavailableDetails {
+			t.Fatalf("retry %d: expected generic details without the client error, got %q", i+1, detailsDuringRetries[i])
 		}
 	}
 
