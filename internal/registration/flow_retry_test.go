@@ -315,3 +315,63 @@ func TestFlowAcceptsAnswerToTheResentRequestAndIgnoresForeignOnes(t *testing.T) 
 		t.Fatalf("expected only our own answer to be committed, got %d commits", len(consumer.commits))
 	}
 }
+
+func TestFlowResendsWhileForeignResultsKeepArrivingFasterThanTheLogInterval(t *testing.T) {
+	logs := &lockedBuffer{}
+	consumer := newBlockingConsumer(0)
+	producer := &fakeProducer{}
+	resent := make(chan struct{})
+	var secondEventID string
+	calls := 0
+	producer.produceFn = func(topic, key string, event events.Envelope) error {
+		calls++
+		if calls == 2 {
+			secondEventID = event.EventID
+			close(resent)
+		}
+		return nil
+	}
+	flow := fastRetryFlow(producer, consumer, logs)
+	flow.AwaitLogInterval = time.Hour
+	flow.ResendInterval = 20 * time.Millisecond
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	outcome := runFlow(ctx, flow)
+	foreign := encodeResult(t, "someone-elses-event-id", "acc-999", events.RegistrationStatusRegistered, "")
+
+feed:
+	for {
+		select {
+		case <-resent:
+			break feed
+		case <-ctx.Done():
+			t.Fatalf("no resend while foreign results kept arriving: the wait is unbounded")
+		case consumer.msgs <- foreign:
+		}
+	}
+
+	ownAnswer := replyTo(t, consumer, secondEventID, events.RegistrationStatusRegistered, "")
+
+	got := awaitOutcome(t, outcome)
+	if got.err != nil || got.result.Status != events.RegistrationStatusRegistered {
+		t.Fatalf("expected REGISTERED, got %+v err=%v", got.result, got.err)
+	}
+	if !strings.Contains(logs.String(), "awaiting registration result") {
+		t.Fatalf("expected the awaiting log once the resend came due, got: %s", logs.String())
+	}
+
+	producer.mu.Lock()
+	firstEventID := producer.produced[0].EventID
+	producer.mu.Unlock()
+	if firstEventID == secondEventID {
+		t.Fatalf("expected the resent request to carry a fresh eventId")
+	}
+
+	consumer.mu.Lock()
+	defer consumer.mu.Unlock()
+	if len(consumer.commits) != 1 || string(consumer.commits[0].Value) != string(ownAnswer.Value) {
+		t.Fatalf("expected only our own answer to be committed, got %d commits", len(consumer.commits))
+	}
+}

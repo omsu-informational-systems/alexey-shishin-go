@@ -204,13 +204,34 @@ func (f *Flow) awaitResult(ctx context.Context, st *runState, publishedAt time.T
 		resendAfter = defaultResendInterval
 	}
 
+	lastLog := publishedAt
+
 	for {
+		now := time.Now()
+		elapsed := now.Sub(publishedAt)
+		if elapsed >= resendAfter || now.Sub(lastLog) >= logEvery {
+			lastLog = now
+			f.log().Info("awaiting registration result",
+				"correlationId", st.correlationID,
+				"accountId", f.Identity.AccountID,
+				"requestsSent", len(st.sent),
+				"elapsed", elapsed.Round(time.Millisecond).String(),
+			)
+			if elapsed >= resendAfter {
+				return Result{}, false, nil
+			}
+		}
+
 		var msg kafka.Message
 		if st.pending != nil {
 			msg = *st.pending
 			st.pending = nil
 		} else {
-			sliceCtx, cancel := context.WithTimeout(ctx, logEvery)
+			deadline := lastLog.Add(logEvery)
+			if resendDeadline := publishedAt.Add(resendAfter); resendDeadline.Before(deadline) {
+				deadline = resendDeadline
+			}
+			sliceCtx, cancel := context.WithDeadline(ctx, deadline)
 			fetched, fetchErr := f.Consumer.Fetch(sliceCtx)
 			sliceDone := sliceCtx.Err() != nil
 			cancel()
@@ -220,16 +241,6 @@ func (f *Flow) awaitResult(ctx context.Context, st *runState, publishedAt time.T
 					return Result{}, false, ctx.Err()
 				}
 				if sliceDone {
-					elapsed := time.Since(publishedAt)
-					f.log().Info("awaiting registration result",
-						"correlationId", st.correlationID,
-						"accountId", f.Identity.AccountID,
-						"requestsSent", len(st.sent),
-						"elapsed", elapsed.Round(time.Millisecond).String(),
-					)
-					if elapsed >= resendAfter {
-						return Result{}, false, nil
-					}
 					continue
 				}
 				f.log().Warn("registration result fetch failed, retrying", "error", fetchErr.Error())
