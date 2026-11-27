@@ -1,5 +1,15 @@
 .git
-.env
-.memory-bank
+.gitignore
+.dockerignore
+Dockerfile
+.as-skill
 .claude
+.memory-bank
+.env
+.env.*
+CLAUDE.md
+README.md
 docs
+swarm-report
+service
+**/*_test.go
