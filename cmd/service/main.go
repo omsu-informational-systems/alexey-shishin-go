@@ -70,18 +70,6 @@ func main() {
 		Liveness:  heartbeatLiveness,
 	})
 
-	registrationReader, err := broker.NewKafkaConsumer(ctx, broker.ConsumerParams{
-		Brokers:  cfg.KafkaBootstrapServers,
-		Topic:    cfg.TopicRegistrationResult,
-		GroupID:  broker.GroupID(cfg.KafkaGroupID, "registration"),
-		Dialer:   dialer,
-		Logger:   logger,
-		Liveness: registrationReaderLiveness,
-	})
-	if err != nil {
-		log.Fatalf("registration result reader setup failed: %v", err)
-	}
-
 	identity := registration.Identity{
 		SecretKey:    cfg.AccountSecretKey,
 		AccountID:    cfg.AccountID,
@@ -93,23 +81,44 @@ func main() {
 		Description:  cfg.Description,
 	}
 
-	flow := &registration.Flow{
-		Producer:     producer,
-		Consumer:     registrationReader,
-		Identity:     identity,
-		RequestTopic: cfg.TopicRegistrationRequest,
-		ResultTopic:  cfg.TopicRegistrationResult,
-		Health:       registrationHealth,
-		Logger:       logger,
-	}
-
 	instanceID := events.NewUUIDv4()
 	startedAt := time.Now().UTC()
 
-	var candleReaderMu sync.Mutex
-	var candleReader broker.Consumer
+	var readersMu sync.Mutex
+	var readers []broker.Consumer
+	trackReader := func(reader broker.Consumer) {
+		readersMu.Lock()
+		readers = append(readers, reader)
+		readersMu.Unlock()
+	}
 
 	go func() {
+		registrationReader, readerErr := broker.NewKafkaConsumer(ctx, broker.ConsumerParams{
+			Brokers:  cfg.KafkaBootstrapServers,
+			Topic:    cfg.TopicRegistrationResult,
+			GroupID:  broker.GroupID(cfg.KafkaGroupID, "registration"),
+			Dialer:   dialer,
+			Logger:   logger,
+			Liveness: registrationReaderLiveness,
+		})
+		if readerErr != nil {
+			if ctx.Err() == nil {
+				log.Fatalf("registration result reader setup failed: %v", readerErr)
+			}
+			return
+		}
+		trackReader(registrationReader)
+
+		flow := &registration.Flow{
+			Producer:     producer,
+			Consumer:     registrationReader,
+			Identity:     identity,
+			RequestTopic: cfg.TopicRegistrationRequest,
+			ResultTopic:  cfg.TopicRegistrationResult,
+			Health:       registrationHealth,
+			Logger:       logger,
+		}
+
 		result, flowErr := flow.Run(ctx)
 		if flowErr != nil {
 			if ctx.Err() == nil {
@@ -125,24 +134,7 @@ func main() {
 
 		logger.Info("registration succeeded", "accountId", identity.AccountID)
 
-		reader, candleErr := broker.NewKafkaConsumer(ctx, broker.ConsumerParams{
-			Brokers:  cfg.KafkaBootstrapServers,
-			Topic:    cfg.CandleTopic,
-			GroupID:  broker.GroupID(cfg.KafkaGroupID, "candles"),
-			Dialer:   dialer,
-			Logger:   logger,
-			Liveness: candleReaderLiveness,
-		})
-		if candleErr != nil {
-			logger.Error("candle reader setup failed", "error", candleErr.Error())
-			return
-		}
-
-		candleReaderMu.Lock()
-		candleReader = reader
-		candleReaderMu.Unlock()
-
-		candleConsumer := candles.New(reader, logger)
+		candleConsumer := candles.New(nil, logger)
 
 		heartbeat := &registration.Heartbeat{
 			Producer:   producer,
@@ -153,8 +145,25 @@ func main() {
 			Counters:   candleConsumer,
 			Logger:     logger,
 		}
-
 		go heartbeat.Run(ctx)
+
+		candleReader, candleErr := broker.NewKafkaConsumer(ctx, broker.ConsumerParams{
+			Brokers:  cfg.KafkaBootstrapServers,
+			Topic:    cfg.CandleTopic,
+			GroupID:  broker.GroupID(cfg.KafkaGroupID, "candles"),
+			Dialer:   dialer,
+			Logger:   logger,
+			Liveness: candleReaderLiveness,
+		})
+		if candleErr != nil {
+			if ctx.Err() == nil {
+				log.Fatalf("candle reader setup failed: %v", candleErr)
+			}
+			return
+		}
+		trackReader(candleReader)
+
+		candleConsumer.Consumer = candleReader
 		candleConsumer.Run(ctx)
 	}()
 
@@ -177,16 +186,13 @@ func main() {
 	if err := producer.Close(); err != nil {
 		log.Printf("producer close failed: %v", err)
 	}
-	if err := registrationReader.Close(); err != nil {
-		log.Printf("registration reader close failed: %v", err)
-	}
-	candleReaderMu.Lock()
-	if candleReader != nil {
-		if err := candleReader.Close(); err != nil {
-			log.Printf("candle reader close failed: %v", err)
+	readersMu.Lock()
+	for _, reader := range readers {
+		if err := reader.Close(); err != nil {
+			log.Printf("reader close failed: %v", err)
 		}
 	}
-	candleReaderMu.Unlock()
+	readersMu.Unlock()
 
 	os.Exit(0)
 }
