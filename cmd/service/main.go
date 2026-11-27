@@ -126,7 +126,7 @@ func main() {
 				InstanceID: events.NewUUIDv4(),
 				StartedAt:  time.Now().UTC(),
 				Candles:    stats,
-				Metadata:   map[string]string{"version": cfg.ServiceVersion},
+				Metadata:   map[string]string{"appVersion": cfg.ServiceVersion},
 				Logger:     logger,
 			},
 			app.RunnerFunc(func(ctx context.Context) {

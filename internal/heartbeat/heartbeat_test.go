@@ -113,7 +113,7 @@ func TestHeartbeatSendPublishesUPWithIdentityAndCounters(t *testing.T) {
 		StartedAt:       startedAt,
 		Candles:         fakeCounters{processed: 7, lastSeq: &seq},
 		Recommendations: fakeRecommendations(3),
-		Metadata:        map[string]string{"version": "9.9.9"},
+		Metadata:        map[string]string{"appVersion": "9.9.9"},
 	}
 
 	before := time.Now().UTC()
@@ -161,8 +161,8 @@ func TestHeartbeatSendPublishesUPWithIdentityAndCounters(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal envelope: %v", err)
 	}
-	if !strings.Contains(string(raw), `"metadata":{"version":"9.9.9"}`) {
-		t.Fatalf("expected metadata with version in the produced JSON, got %s", raw)
+	if !strings.Contains(string(raw), `"metadata":{"appVersion":"9.9.9"}`) {
+		t.Fatalf("expected metadata with appVersion in the produced JSON, got %s", raw)
 	}
 	if payload.LastProcessedSequenceNumber == nil || *payload.LastProcessedSequenceNumber != 42 {
 		t.Fatalf("expected lastProcessedSequenceNumber 42, got %v", payload.LastProcessedSequenceNumber)
