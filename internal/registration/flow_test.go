@@ -17,6 +17,10 @@ import (
 type fakeProducer struct {
 	mu        sync.Mutex
 	produced  []events.Envelope
+	topics    []string
+	keys      []string
+	failFor   int
+	signal    chan events.Envelope
 	produceFn func(topic, key string, event events.Envelope) error
 }
 
@@ -24,6 +28,14 @@ func (p *fakeProducer) Produce(ctx context.Context, topic, key string, event eve
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.produced = append(p.produced, event)
+	p.topics = append(p.topics, topic)
+	p.keys = append(p.keys, key)
+	if p.signal != nil {
+		p.signal <- event
+	}
+	if len(p.produced) <= p.failFor {
+		return errors.New("broker unavailable")
+	}
 	if p.produceFn != nil {
 		return p.produceFn(topic, key, event)
 	}
@@ -32,18 +44,41 @@ func (p *fakeProducer) Produce(ctx context.Context, topic, key string, event eve
 
 func (p *fakeProducer) Close() error { return nil }
 
+func (p *fakeProducer) next(t *testing.T) events.Envelope {
+	t.Helper()
+	select {
+	case event := <-p.signal:
+		return event
+	case <-time.After(5 * time.Second):
+		t.Fatalf("event was not produced")
+		return events.Envelope{}
+	}
+}
+
 type fakeConsumer struct {
-	mu         sync.Mutex
-	ready      bool
-	queue      []kafka.Message
-	fetchErr   error
-	commits    []kafka.Message
-	commitErr  error
-	fetchCalls int
-	primedMsg  *kafka.Message
+	mu          sync.Mutex
+	ready       bool
+	readyAfter  int
+	readyChecks int
+	queue       []kafka.Message
+	msgs        chan kafka.Message
+	fetchErr    error
+	commits     []kafka.Message
+	commitErr   error
+	fetchCalls  int
+	primeCalls  int
+	primedMsg   *kafka.Message
 }
 
 func (c *fakeConsumer) Fetch(ctx context.Context) (kafka.Message, error) {
+	if c.msgs != nil {
+		select {
+		case msg := <-c.msgs:
+			return msg, nil
+		case <-ctx.Done():
+			return kafka.Message{}, ctx.Err()
+		}
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.fetchCalls++
@@ -63,6 +98,7 @@ func (c *fakeConsumer) Fetch(ctx context.Context) (kafka.Message, error) {
 func (c *fakeConsumer) Prime(ctx context.Context) (kafka.Message, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.primeCalls++
 	if c.primedMsg != nil {
 		return *c.primedMsg, true
 	}
@@ -79,10 +115,51 @@ func (c *fakeConsumer) Commit(ctx context.Context, msg kafka.Message) error {
 func (c *fakeConsumer) Ready() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if !c.ready && c.readyAfter > 0 {
+		c.readyChecks++
+		c.ready = c.readyChecks > c.readyAfter
+	}
 	return c.ready
 }
 
 func (c *fakeConsumer) Close() error { return nil }
+
+type flowOutcome struct {
+	result Result
+	err    error
+}
+
+func runFlow(ctx context.Context, flow *Flow) <-chan flowOutcome {
+	out := make(chan flowOutcome, 1)
+	go func() {
+		result, err := flow.Run(ctx)
+		out <- flowOutcome{result: result, err: err}
+	}()
+	return out
+}
+
+func awaitOutcome(t *testing.T, out <-chan flowOutcome) flowOutcome {
+	t.Helper()
+	select {
+	case outcome := <-out:
+		return outcome
+	case <-time.After(10 * time.Second):
+		t.Fatalf("flow did not finish")
+		return flowOutcome{}
+	}
+}
+
+func testIdentity() Identity {
+	return Identity{
+		SecretKey:    "secret",
+		AccountID:    "acc-1",
+		AccountName:  "vwap-account",
+		GroupID:      "group-1",
+		StrategyID:   "strategy-1",
+		StrategyName: "vwap-reversion",
+		ServiceName:  "vwap-reversion",
+	}
+}
 
 func encodeResult(t *testing.T, causationID, accountID string, status events.RegistrationStatus, reason string) kafka.Message {
 	t.Helper()
@@ -122,17 +199,9 @@ func assertOnlyCommitted(t *testing.T, consumer *fakeConsumer, want kafka.Messag
 
 func baseFlow(producer *fakeProducer, consumer *fakeConsumer) *Flow {
 	return &Flow{
-		Producer: producer,
-		Consumer: consumer,
-		Identity: Identity{
-			SecretKey:    "secret",
-			AccountID:    "acc-1",
-			AccountName:  "vwap-account",
-			GroupID:      "group-1",
-			StrategyID:   "strategy-1",
-			StrategyName: "vwap-reversion",
-			ServiceName:  "vwap-reversion",
-		},
+		Producer:              producer,
+		Consumer:              consumer,
+		Identity:              testIdentity(),
 		RequestTopic:          "account.registration.request",
 		ResultTopic:           "account.registration.result",
 		Health:                NewHealthChecker(),
@@ -189,13 +258,7 @@ func TestFlowRegisteredPathMarksHealthUPAndStartsNothingElse(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 
-	resultCh := make(chan Result, 1)
-	errCh := make(chan error, 1)
-	go func() {
-		res, err := flow.Run(ctx)
-		resultCh <- res
-		errCh <- err
-	}()
+	outcomeCh := runFlow(ctx, flow)
 
 	time.Sleep(10 * time.Millisecond)
 	producer.mu.Lock()
@@ -211,8 +274,8 @@ func TestFlowRegisteredPathMarksHealthUPAndStartsNothingElse(t *testing.T) {
 	consumer.queue = append(consumer.queue, resultMsg)
 	consumer.mu.Unlock()
 
-	res := <-resultCh
-	err := <-errCh
+	got := awaitOutcome(t, outcomeCh)
+	res, err := got.result, got.err
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -241,13 +304,7 @@ func TestFlowRejectedPathMarksHealthDownWithReason(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 
-	resultCh := make(chan Result, 1)
-	errCh := make(chan error, 1)
-	go func() {
-		res, err := flow.Run(ctx)
-		resultCh <- res
-		errCh <- err
-	}()
+	outcomeCh := runFlow(ctx, flow)
 
 	time.Sleep(10 * time.Millisecond)
 	producer.mu.Lock()
@@ -258,8 +315,8 @@ func TestFlowRejectedPathMarksHealthDownWithReason(t *testing.T) {
 	consumer.queue = append(consumer.queue, encodeResult(t, requestEventID, "acc-1", events.RegistrationStatusRejected, "duplicate accountId"))
 	consumer.mu.Unlock()
 
-	res := <-resultCh
-	err := <-errCh
+	got := awaitOutcome(t, outcomeCh)
+	res, err := got.result, got.err
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -294,11 +351,7 @@ func TestFlowDoesNotCommitForeignMessagesAndCommitsOnlyOwn(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 
-	resultCh := make(chan Result, 1)
-	go func() {
-		res, _ := flow.Run(ctx)
-		resultCh <- res
-	}()
+	outcomeCh := runFlow(ctx, flow)
 
 	time.Sleep(10 * time.Millisecond)
 	producer.mu.Lock()
@@ -312,7 +365,7 @@ func TestFlowDoesNotCommitForeignMessagesAndCommitsOnlyOwn(t *testing.T) {
 	consumer.queue = append(consumer.queue, otherStudentsResult, ourResult)
 	consumer.mu.Unlock()
 
-	res := <-resultCh
+	res := awaitOutcome(t, outcomeCh).result
 	if res.Status != events.RegistrationStatusRegistered {
 		t.Fatalf("expected REGISTERED from our own message, got %s", res.Status)
 	}
@@ -328,11 +381,7 @@ func TestFlowDoesNotCommitIrrelevantMessages(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 
-	resultCh := make(chan Result, 1)
-	go func() {
-		res, _ := flow.Run(ctx)
-		resultCh <- res
-	}()
+	outcomeCh := runFlow(ctx, flow)
 
 	time.Sleep(10 * time.Millisecond)
 	producer.mu.Lock()
@@ -367,7 +416,7 @@ func TestFlowDoesNotCommitIrrelevantMessages(t *testing.T) {
 	)
 	consumer.mu.Unlock()
 
-	res := <-resultCh
+	res := awaitOutcome(t, outcomeCh).result
 	if res.Status != events.RegistrationStatusRegistered {
 		t.Fatalf("expected REGISTERED from our own message, got %s", res.Status)
 	}
@@ -384,11 +433,7 @@ func TestFlowSkipsWithoutCommitAForeignMessagePickedUpDuringPriming(t *testing.T
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 
-	resultCh := make(chan Result, 1)
-	go func() {
-		res, _ := flow.Run(ctx)
-		resultCh <- res
-	}()
+	outcomeCh := runFlow(ctx, flow)
 
 	time.Sleep(10 * time.Millisecond)
 	producer.mu.Lock()
@@ -400,7 +445,7 @@ func TestFlowSkipsWithoutCommitAForeignMessagePickedUpDuringPriming(t *testing.T
 	consumer.queue = append(consumer.queue, ourResult)
 	consumer.mu.Unlock()
 
-	res := <-resultCh
+	res := awaitOutcome(t, outcomeCh).result
 	if res.Status != events.RegistrationStatusRegistered {
 		t.Fatalf("expected REGISTERED from our own message, got %s", res.Status)
 	}

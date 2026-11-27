@@ -73,6 +73,10 @@ func backoffDuration(attempt int, min, max time.Duration) time.Duration {
 	return d
 }
 
+func Backoff(attempt int, min, max time.Duration) time.Duration {
+	return backoffDuration(attempt, min, max)
+}
+
 func sleepOrDone(ctx context.Context, d time.Duration) error {
 	select {
 	case <-time.After(d):
