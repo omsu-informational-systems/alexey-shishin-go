@@ -2,11 +2,12 @@ package main
 
 import (
 	"io"
-	"log"
+	"log/slog"
 	"sync"
 )
 
 type closerSet struct {
+	logger *slog.Logger
 	mu     sync.Mutex
 	closed bool
 	items  []io.Closer
@@ -17,7 +18,7 @@ func (s *closerSet) Add(c io.Closer) bool {
 	defer s.mu.Unlock()
 	if s.closed {
 		if err := c.Close(); err != nil {
-			log.Printf("late reader close failed: %v", err)
+			s.logger.Warn("late reader close failed", "error", err.Error())
 		}
 		return false
 	}
@@ -31,7 +32,7 @@ func (s *closerSet) CloseAll() {
 	s.closed = true
 	for _, c := range s.items {
 		if err := c.Close(); err != nil {
-			log.Printf("reader close failed: %v", err)
+			s.logger.Warn("reader close failed", "error", err.Error())
 		}
 	}
 	s.items = nil

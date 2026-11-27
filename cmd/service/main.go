@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"log"
 	"log/slog"
 	"net/http"
 	"os"
@@ -26,12 +25,12 @@ import (
 const shutdownTimeout = 10 * time.Second
 
 func main() {
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+
 	cfg, err := config.Load()
 	if err != nil {
-		log.Fatalf("config load failed: %v", err)
+		fatal(logger, "config load failed", err)
 	}
-
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 
 	creds := broker.Credentials{
 		Brokers:  cfg.KafkaBootstrapServers,
@@ -41,11 +40,11 @@ func main() {
 
 	dialer, err := broker.NewDialer(creds)
 	if err != nil {
-		log.Fatalf("broker dialer setup failed: %v", err)
+		fatal(logger, "broker dialer setup failed", err)
 	}
 	transport, err := broker.NewTransport(creds)
 	if err != nil {
-		log.Fatalf("broker transport setup failed: %v", err)
+		fatal(logger, "broker transport setup failed", err)
 	}
 
 	producerLiveness := broker.NewLivenessChecker("kafka-producer")
@@ -61,7 +60,7 @@ func main() {
 
 	serveErr := make(chan error, 1)
 	go func() {
-		log.Printf("%s listening on :%s", cfg.ServiceName, cfg.Port)
+		logger.Info("service listening", "service", cfg.ServiceName, "port", cfg.Port)
 		serveErr <- srv.ListenAndServe()
 	}()
 
@@ -84,7 +83,7 @@ func main() {
 	}
 
 	stats := candles.NewStats()
-	readers := &closerSet{}
+	readers := &closerSet{logger: logger}
 
 	service := &app.Service{
 		Logger: logger,
@@ -99,7 +98,7 @@ func main() {
 			})
 			if err != nil {
 				if ctx.Err() == nil {
-					log.Fatalf("registration result reader setup failed: %v", err)
+					fatal(logger, "registration result reader setup failed", err)
 				}
 				return registration.Result{}, err
 			}
@@ -141,7 +140,7 @@ func main() {
 				})
 				if err != nil {
 					if ctx.Err() == nil {
-						log.Fatalf("candle reader setup failed: %v", err)
+						fatal(logger, "candle reader setup failed", err)
 					}
 					return
 				}
@@ -162,17 +161,16 @@ func main() {
 	select {
 	case err := <-serveErr:
 		if err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Fatalf("server failed: %v", err)
+			fatal(logger, "server failed", err)
 		}
 	case <-ctx.Done():
-		log.Printf("shutdown signal received, draining connections")
+		logger.Info("shutdown signal received, draining connections")
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 		defer cancel()
 		if err := srv.Shutdown(shutdownCtx); err != nil {
-			log.Printf("graceful shutdown failed: %v", err)
-			os.Exit(1)
+			fatal(logger, "graceful shutdown failed", err)
 		}
-		log.Printf("shutdown complete")
+		logger.Info("shutdown complete")
 	}
 
 	stop()
@@ -180,12 +178,12 @@ func main() {
 	select {
 	case <-serviceDone:
 	case <-time.After(shutdownTimeout):
-		log.Printf("background tasks did not stop within %s", shutdownTimeout)
+		logger.Warn("background tasks did not stop in time", "timeout", shutdownTimeout.String())
 	}
 
 	readers.CloseAll()
 	if err := producer.Close(); err != nil {
-		log.Printf("producer close failed: %v", err)
+		logger.Error("producer close failed", "error", err.Error())
 	}
 
 	os.Exit(0)
