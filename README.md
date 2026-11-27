@@ -37,7 +37,7 @@ Go, без cgo/librdkafka).
 | `KAFKA_BOOTSTRAP_SERVERS`    | Адрес(а) брокера, через запятую                                                                   | — (обязательна, секрет платформы)     |
 | `KAFKA_USERNAME`             | Логин SASL\_SSL/SCRAM-SHA-256                                                                     | — (обязательна, секрет)               |
 | `KAFKA_PASSWORD`             | Пароль SASL\_SSL/SCRAM-SHA-256                                                                    | — (обязательна, секрет)               |
-| `KAFKA_GROUP_ID`             | Базовый consumer-group id; код добавляет суффиксы `.registration`/`.candles` для разных читателей | — (обязательна)                       |
+| `KAFKA_GROUP_ID`             | Базовый consumer-group id, уникальный для каждого студента: при общем значении студенты делят поток свечей и получают его частями. Код добавляет суффиксы `.registration`/`.candles` для разных читателей | — (обязательна)                       |
 | `CANDLE_TOPIC`               | Топик со свечами `market.candle.closed`                                                           | — (обязательна, выдаёт преподаватель) |
 | `TOPIC_REGISTRATION_REQUEST` | Топик запроса регистрации                                                                         | `account.registration.request`        |
 | `TOPIC_REGISTRATION_RESULT`  | Топик результата регистрации                                                                      | `account.registration.result`         |
@@ -45,7 +45,7 @@ Go, без cgo/librdkafka).
 | `ACCOUNT_SECRET_KEY`         | Секрет аккаунта для регистрации                                                                   | — (обязательна, секрет)               |
 | `ACCOUNT_ID`                 | Идентификатор аккаунта                                                                            | — (обязательна)                       |
 | `ACCOUNT_NAME`               | Имя аккаунта                                                                                      | — (обязательна)                       |
-| `GROUP_ID`                   | Учебная группа (выдаёт преподаватель)                                                             | — (обязательна)                       |
+| `GROUP_ID`                   | Учебная группа (`groupId` в событиях), одинаковая у всех студентов группы; не путать с `KAFKA_GROUP_ID` | — (обязательна)                       |
 | `STRATEGY_ID`                | Идентификатор стратегии                                                                           | — (обязательна)                       |
 | `STRATEGY_NAME`              | Имя стратегии                                                                                     | — (обязательна)                       |
 | `DESCRIPTION`                | Необязательное описание в запросе регистрации                                                     | \`\` (пусто)                          |
