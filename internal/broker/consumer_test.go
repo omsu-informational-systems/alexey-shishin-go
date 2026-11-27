@@ -40,7 +40,9 @@ func (f *fakeReader) CommitMessages(ctx context.Context, msgs ...kafka.Message) 
 }
 
 func (f *fakeReader) Stats() kafka.ReaderStats {
-	return kafka.ReaderStats{Rebalances: f.rebalances}
+	rebalances := f.rebalances
+	f.rebalances = 0
+	return kafka.ReaderStats{Rebalances: rebalances}
 }
 
 func (f *fakeReader) Close() error {
@@ -160,6 +162,39 @@ func TestReadyReflectsRebalanceCount(t *testing.T) {
 	r.rebalances = 1
 	if !c.Ready() {
 		t.Fatalf("expected ready after a rebalance (partition assignment) happened")
+	}
+}
+
+func TestReadyStaysTrueAfterStatsCounterIsReset(t *testing.T) {
+	r := &fakeReader{rebalances: 1}
+	c := newKafkaConsumer(r, "topic", "group", nil, nil, 5, time.Millisecond, time.Millisecond)
+
+	if !c.Ready() {
+		t.Fatalf("expected ready after a rebalance")
+	}
+	if r.Stats().Rebalances != 0 {
+		t.Fatalf("fake reader must model kafka-go: Stats() resets the rebalance counter on every read")
+	}
+	if !c.Ready() {
+		t.Fatalf("expected readiness to stay latched once observed, even though Stats() no longer reports the rebalance")
+	}
+}
+
+func TestFetchDoesNotRecordLivenessDownWhenCallerContextIsDone(t *testing.T) {
+	r := &fakeReader{fetchFailTimes: 100, fetchErr: context.DeadlineExceeded}
+	liveness := NewLivenessChecker("registration-reader")
+	c := newKafkaConsumer(r, "topic", "group", nil, liveness, 5, time.Millisecond, time.Millisecond)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	if _, err := c.Fetch(ctx); err == nil {
+		t.Fatalf("expected error")
+	}
+
+	status, _ := liveness.Check(context.Background())
+	if status != "UNKNOWN" {
+		t.Fatalf("expected liveness untouched when the caller gave up, got %s", status)
 	}
 }
 

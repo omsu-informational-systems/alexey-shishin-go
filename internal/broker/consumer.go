@@ -6,10 +6,14 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"strings"
+	"sync/atomic"
 	"time"
 
 	kafka "github.com/segmentio/kafka-go"
 )
+
+var ErrNoBrokers = errors.New("broker: no brokers configured")
 
 type Consumer interface {
 	Fetch(ctx context.Context) (kafka.Message, error)
@@ -47,11 +51,19 @@ type KafkaConsumer struct {
 	backoffMax  time.Duration
 	logger      *slog.Logger
 	liveness    *LivenessChecker
+	ready       atomic.Bool
 }
 
 func NewKafkaConsumer(ctx context.Context, params ConsumerParams) (*KafkaConsumer, error) {
-	if err := verifyTopicExists(ctx, params.Dialer, params.Brokers, params.Topic); err != nil {
-		return nil, fmt.Errorf("broker: verify topic %q: %w", params.Topic, err)
+	if len(params.Brokers) == 0 {
+		return nil, ErrNoBrokers
+	}
+
+	verify := func(ctx context.Context) error {
+		return verifyTopicExists(ctx, params.Dialer, params.Brokers, params.Topic)
+	}
+	if err := awaitTopic(ctx, params, verify); err != nil {
+		return nil, fmt.Errorf("broker: wait for topic %q: %w", params.Topic, err)
 	}
 
 	reader := kafka.NewReader(kafka.ReaderConfig{
@@ -63,6 +75,39 @@ func NewKafkaConsumer(ctx context.Context, params ConsumerParams) (*KafkaConsume
 	})
 
 	return newKafkaConsumer(reader, params.Topic, params.GroupID, params.Logger, params.Liveness, params.MaxAttempts, params.BackoffMin, params.BackoffMax), nil
+}
+
+func awaitTopic(ctx context.Context, params ConsumerParams, verify func(context.Context) error) error {
+	logger := params.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+
+	failed := false
+	for attempt := 1; ; attempt++ {
+		err := verify(ctx)
+		if err == nil {
+			if failed && params.Liveness != nil {
+				params.Liveness.Record(nil)
+			}
+			return nil
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+
+		failed = true
+		if params.Liveness != nil {
+			params.Liveness.Record(err)
+		}
+		delay := backoffDuration(attempt, params.BackoffMin, params.BackoffMax)
+		logger.Warn("kafka topic check failed, retrying",
+			"topic", params.Topic, "attempt", attempt, "retryIn", delay.String(), "error", err.Error())
+
+		if sleepErr := sleepOrDone(ctx, delay); sleepErr != nil {
+			return sleepErr
+		}
+	}
 }
 
 func newKafkaConsumer(reader messageReader, topic, groupID string, logger *slog.Logger, liveness *LivenessChecker, maxAttempts int, backoffMin, backoffMax time.Duration) *KafkaConsumer {
@@ -127,7 +172,7 @@ func (c *KafkaConsumer) Fetch(ctx context.Context) (kafka.Message, error) {
 		}
 	}
 
-	if c.liveness != nil {
+	if c.liveness != nil && ctx.Err() == nil {
 		c.liveness.Record(lastErr)
 	}
 	return kafka.Message{}, fmt.Errorf("broker: fetch from %s: %w", c.topic, lastErr)
@@ -161,7 +206,14 @@ func (c *KafkaConsumer) Commit(ctx context.Context, msg kafka.Message) error {
 }
 
 func (c *KafkaConsumer) Ready() bool {
-	return c.reader.Stats().Rebalances > 0
+	if c.ready.Load() {
+		return true
+	}
+	if c.reader.Stats().Rebalances > 0 {
+		c.ready.Store(true)
+		return true
+	}
+	return false
 }
 
 func (c *KafkaConsumer) Close() error {
@@ -170,17 +222,36 @@ func (c *KafkaConsumer) Close() error {
 
 func verifyTopicExists(ctx context.Context, dialer *kafka.Dialer, brokers []string, topic string) error {
 	if len(brokers) == 0 {
-		return fmt.Errorf("no brokers configured")
+		return ErrNoBrokers
 	}
 	if dialer == nil {
 		dialer = kafka.DefaultDialer
 	}
 
-	conn, err := dialer.DialContext(ctx, "tcp", brokers[0])
+	failures := make([]string, 0, len(brokers))
+	for _, addr := range brokers {
+		err := verifyTopicOnBroker(ctx, dialer, addr, topic)
+		if err == nil {
+			return nil
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		failures = append(failures, fmt.Sprintf("%s: %v", addr, err))
+	}
+	return errors.New(strings.Join(failures, "; "))
+}
+
+func verifyTopicOnBroker(ctx context.Context, dialer *kafka.Dialer, addr, topic string) error {
+	conn, err := dialer.DialContext(ctx, "tcp", addr)
 	if err != nil {
-		return fmt.Errorf("dial %s: %w", brokers[0], err)
+		return fmt.Errorf("dial: %w", err)
 	}
 	defer conn.Close()
+
+	if err := conn.SetDeadline(time.Now().Add(defaultDialTimeout)); err != nil {
+		return fmt.Errorf("set deadline: %w", err)
+	}
 
 	partitions, err := conn.ReadPartitions(topic)
 	if err != nil {
