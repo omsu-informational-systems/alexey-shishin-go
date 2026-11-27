@@ -104,3 +104,50 @@ func TestLoadDefaultsForOptionalFields(t *testing.T) {
 		t.Fatalf("expected empty description by default, got %q", cfg.Description)
 	}
 }
+
+func TestLoadTrimsSurroundingWhitespaceOfKafkaCredentials(t *testing.T) {
+	setAllRequiredEnv(t)
+	t.Setenv("KAFKA_USERNAME", "  student\n")
+	t.Setenv("KAFKA_PASSWORD", "\tpwd \r\n")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if cfg.KafkaUsername != "student" {
+		t.Fatalf("expected trimmed username, got %q", cfg.KafkaUsername)
+	}
+	if cfg.KafkaPassword != "pwd" {
+		t.Fatalf("expected trimmed password, got %q", cfg.KafkaPassword)
+	}
+}
+
+func TestLoadTreatsWhitespaceOnlyKafkaCredentialsAsMissing(t *testing.T) {
+	for _, name := range []string{"KAFKA_USERNAME", "KAFKA_PASSWORD"} {
+		t.Run(name, func(t *testing.T) {
+			setAllRequiredEnv(t)
+			t.Setenv(name, " \r\n\t")
+
+			_, err := Load()
+			if err == nil {
+				t.Fatalf("expected an error for a whitespace-only %s", name)
+			}
+			if !strings.Contains(err.Error(), name) {
+				t.Fatalf("expected error to name %s, got %q", name, err.Error())
+			}
+		})
+	}
+}
+
+func TestLoadRejectsBootstrapServersWithoutAnyAddress(t *testing.T) {
+	setAllRequiredEnv(t)
+	t.Setenv("KAFKA_BOOTSTRAP_SERVERS", " , ,")
+
+	_, err := Load()
+	if err == nil {
+		t.Fatalf("expected an error when no bootstrap address is left after splitting")
+	}
+	if !strings.Contains(err.Error(), "KAFKA_BOOTSTRAP_SERVERS") {
+		t.Fatalf("expected error to name KAFKA_BOOTSTRAP_SERVERS, got %q", err.Error())
+	}
+}

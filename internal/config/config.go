@@ -59,11 +59,14 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	cfg.KafkaBootstrapServers = splitCSV(bootstrap)
+	if len(cfg.KafkaBootstrapServers) == 0 {
+		return Config{}, fmt.Errorf("config: environment variable KAFKA_BOOTSTRAP_SERVERS has no addresses")
+	}
 
-	if cfg.KafkaUsername, err = requireEnv("KAFKA_USERNAME"); err != nil {
+	if cfg.KafkaUsername, err = requireTrimmedEnv("KAFKA_USERNAME"); err != nil {
 		return Config{}, err
 	}
-	if cfg.KafkaPassword, err = requireEnv("KAFKA_PASSWORD"); err != nil {
+	if cfg.KafkaPassword, err = requireTrimmedEnv("KAFKA_PASSWORD"); err != nil {
 		return Config{}, err
 	}
 	if cfg.KafkaGroupID, err = requireEnv("KAFKA_GROUP_ID"); err != nil {
@@ -97,6 +100,14 @@ func Load() (Config, error) {
 
 func requireEnv(name string) (string, error) {
 	v := os.Getenv(name)
+	if v == "" {
+		return "", fmt.Errorf("config: required environment variable %s is not set", name)
+	}
+	return v, nil
+}
+
+func requireTrimmedEnv(name string) (string, error) {
+	v := strings.TrimSpace(os.Getenv(name))
 	if v == "" {
 		return "", fmt.Errorf("config: required environment variable %s is not set", name)
 	}
