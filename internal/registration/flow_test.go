@@ -99,6 +99,27 @@ func encodeResult(t *testing.T, causationID, accountID string, status events.Reg
 	return kafka.Message{Topic: "account.registration.result", Value: raw}
 }
 
+func encodeEnvelope(t *testing.T, env events.Envelope) kafka.Message {
+	t.Helper()
+	raw, err := json.Marshal(env)
+	if err != nil {
+		t.Fatalf("marshal fixture envelope: %v", err)
+	}
+	return kafka.Message{Topic: "account.registration.result", Value: raw}
+}
+
+func assertOnlyCommitted(t *testing.T, consumer *fakeConsumer, want kafka.Message) {
+	t.Helper()
+	consumer.mu.Lock()
+	defer consumer.mu.Unlock()
+	if len(consumer.commits) != 1 {
+		t.Fatalf("expected exactly one commit (our own message), got %d commits", len(consumer.commits))
+	}
+	if string(consumer.commits[0].Value) != string(want.Value) {
+		t.Fatalf("expected the committed message to be our own, got %s", consumer.commits[0].Value)
+	}
+}
+
 func baseFlow(producer *fakeProducer, consumer *fakeConsumer) *Flow {
 	return &Flow{
 		Producer: producer,
@@ -256,9 +277,16 @@ func TestFlowRejectedPathMarksHealthDownWithReason(t *testing.T) {
 	if details != "duplicate accountId" {
 		t.Fatalf("expected details to carry the rejection reason, got %q", details)
 	}
+
+	consumer.mu.Lock()
+	commitCount := len(consumer.commits)
+	consumer.mu.Unlock()
+	if commitCount != 1 {
+		t.Fatalf("expected exactly one commit for the rejecting message, got %d", commitCount)
+	}
 }
 
-func TestFlowIgnoresButCommitsNonMatchingMessages(t *testing.T) {
+func TestFlowDoesNotCommitForeignMessagesAndCommitsOnlyOwn(t *testing.T) {
 	producer := &fakeProducer{}
 	consumer := &fakeConsumer{ready: true}
 	flow := baseFlow(producer, consumer)
@@ -289,15 +317,65 @@ func TestFlowIgnoresButCommitsNonMatchingMessages(t *testing.T) {
 		t.Fatalf("expected REGISTERED from our own message, got %s", res.Status)
 	}
 
-	consumer.mu.Lock()
-	commitCount := len(consumer.commits)
-	consumer.mu.Unlock()
-	if commitCount != 2 {
-		t.Fatalf("expected both the foreign and our own message to be committed, got %d commits", commitCount)
-	}
+	assertOnlyCommitted(t, consumer, ourResult)
 }
 
-func TestFlowProcessesAndCommitsAMessagePickedUpDuringPriming(t *testing.T) {
+func TestFlowDoesNotCommitIrrelevantMessages(t *testing.T) {
+	producer := &fakeProducer{}
+	consumer := &fakeConsumer{ready: true}
+	flow := baseFlow(producer, consumer)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	resultCh := make(chan Result, 1)
+	go func() {
+		res, _ := flow.Run(ctx)
+		resultCh <- res
+	}()
+
+	time.Sleep(10 * time.Millisecond)
+	producer.mu.Lock()
+	requestEventID := producer.produced[0].EventID
+	producer.mu.Unlock()
+
+	malformedEnvelope := kafka.Message{Value: []byte("not-json")}
+	wrongEventType := encodeEnvelope(t, events.NewEnvelope("account.registration.request", "corr-x", "platform", &requestEventID, events.RegistrationResultPayload{
+		AccountID: "acc-1",
+		Status:    events.RegistrationStatusRegistered,
+	}))
+	malformedPayload := encodeEnvelope(t, events.NewEnvelope(eventTypeRegistrationResult, "corr-x", "platform", &requestEventID, "not-an-object"))
+	foreignAccountOurCausation := encodeResult(t, requestEventID, "acc-999", events.RegistrationStatusRegistered, "")
+	ourAccountForeignCausation := encodeResult(t, "someone-elses-event-id", "acc-1", events.RegistrationStatusRegistered, "")
+	missingCausation := encodeEnvelope(t, events.NewEnvelope(eventTypeRegistrationResult, "corr-x", "platform", nil, events.RegistrationResultPayload{
+		AccountID: "acc-1",
+		Status:    events.RegistrationStatusRegistered,
+	}))
+	unknownStatus := encodeResult(t, requestEventID, "acc-1", events.RegistrationStatus("PENDING"), "")
+	ourResult := encodeResult(t, requestEventID, "acc-1", events.RegistrationStatusRegistered, "")
+
+	consumer.mu.Lock()
+	consumer.queue = append(consumer.queue,
+		malformedEnvelope,
+		wrongEventType,
+		malformedPayload,
+		foreignAccountOurCausation,
+		ourAccountForeignCausation,
+		missingCausation,
+		unknownStatus,
+		ourResult,
+	)
+	consumer.mu.Unlock()
+
+	res := <-resultCh
+	if res.Status != events.RegistrationStatusRegistered {
+		t.Fatalf("expected REGISTERED from our own message, got %s", res.Status)
+	}
+
+	assertOnlyCommitted(t, consumer, ourResult)
+}
+
+func TestFlowSkipsWithoutCommitAForeignMessagePickedUpDuringPriming(t *testing.T) {
 	producer := &fakeProducer{}
 	preExisting := encodeResult(t, "unrelated-event-id", "acc-999", events.RegistrationStatusRegistered, "")
 	consumer := &fakeConsumer{ready: true, primedMsg: &preExisting}
@@ -317,8 +395,9 @@ func TestFlowProcessesAndCommitsAMessagePickedUpDuringPriming(t *testing.T) {
 	requestEventID := producer.produced[0].EventID
 	producer.mu.Unlock()
 
+	ourResult := encodeResult(t, requestEventID, "acc-1", events.RegistrationStatusRegistered, "")
 	consumer.mu.Lock()
-	consumer.queue = append(consumer.queue, encodeResult(t, requestEventID, "acc-1", events.RegistrationStatusRegistered, ""))
+	consumer.queue = append(consumer.queue, ourResult)
 	consumer.mu.Unlock()
 
 	res := <-resultCh
@@ -326,12 +405,7 @@ func TestFlowProcessesAndCommitsAMessagePickedUpDuringPriming(t *testing.T) {
 		t.Fatalf("expected REGISTERED from our own message, got %s", res.Status)
 	}
 
-	consumer.mu.Lock()
-	commitCount := len(consumer.commits)
-	consumer.mu.Unlock()
-	if commitCount != 2 {
-		t.Fatalf("expected both the primed pre-existing message and our own message to be committed, got %d commits", commitCount)
-	}
+	assertOnlyCommitted(t, consumer, ourResult)
 }
 
 func TestFlowRetriesOnTransientFetchErrorWithoutCrashing(t *testing.T) {

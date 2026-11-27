@@ -148,23 +148,18 @@ func (f *Flow) Run(ctx context.Context) (Result, error) {
 		var resultEnvelope events.Envelope
 		if decodeErr := json.Unmarshal(msg.Value, &resultEnvelope); decodeErr != nil {
 			f.log().Warn("registration result envelope decode failed, skipping", "error", decodeErr.Error())
-			f.commit(ctx, msg)
 			continue
 		}
 
 		if resultEnvelope.EventType != eventTypeRegistrationResult {
-			f.commit(ctx, msg)
 			continue
 		}
 
 		var resultPayload events.RegistrationResultPayload
 		if decodeErr := resultEnvelope.DecodePayload(&resultPayload); decodeErr != nil {
 			f.log().Warn("registration result payload decode failed, skipping", "error", decodeErr.Error())
-			f.commit(ctx, msg)
 			continue
 		}
-
-		f.commit(ctx, msg)
 
 		matches := resultPayload.AccountID == f.Identity.AccountID &&
 			resultEnvelope.CausationID != nil &&
@@ -178,11 +173,13 @@ func (f *Flow) Run(ctx context.Context) (Result, error) {
 
 		switch resultPayload.Status {
 		case events.RegistrationStatusRegistered:
+			f.commit(ctx, msg)
 			if f.Health != nil {
 				f.Health.MarkRegistered()
 			}
 			return Result{Status: resultPayload.Status}, nil
 		case events.RegistrationStatusRejected:
+			f.commit(ctx, msg)
 			if f.Health != nil {
 				f.Health.MarkRejected(resultPayload.Reason)
 			}
