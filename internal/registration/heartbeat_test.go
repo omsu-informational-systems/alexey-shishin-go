@@ -1,0 +1,268 @@
+package registration
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/omsu-informational-systems/alexey-shishin/internal/events"
+)
+
+type fakeCounters struct {
+	processed int
+	lastSeq   *int
+}
+
+func (c fakeCounters) ProcessedCandles() int             { return c.processed }
+func (c fakeCounters) LastProcessedSequenceNumber() *int { return c.lastSeq }
+
+type manualTicker struct {
+	ticks    chan time.Time
+	interval chan time.Duration
+	stopped  chan struct{}
+}
+
+func newManualTicker() *manualTicker {
+	return &manualTicker{
+		ticks:    make(chan time.Time),
+		interval: make(chan time.Duration, 1),
+		stopped:  make(chan struct{}),
+	}
+}
+
+func (m *manualTicker) factory(d time.Duration) (<-chan time.Time, func()) {
+	m.interval <- d
+	return m.ticks, func() { close(m.stopped) }
+}
+
+func decodeHeartbeat(t *testing.T, env events.Envelope) events.HeartbeatPayload {
+	t.Helper()
+	var payload events.HeartbeatPayload
+	if err := env.DecodePayload(&payload); err != nil {
+		t.Fatalf("decode heartbeat payload: %v", err)
+	}
+	return payload
+}
+
+func TestHeartbeatSendPublishesUPWithIdentityAndCounters(t *testing.T) {
+	producer := &fakeProducer{signal: make(chan events.Envelope, 16)}
+	identity := testIdentity()
+	startedAt := time.Date(2026, 11, 27, 9, 0, 0, 0, time.UTC)
+	seq := 42
+	h := &Heartbeat{
+		Producer:   producer,
+		Topic:      "account.service.heartbeat",
+		Identity:   identity,
+		InstanceID: "instance-1",
+		StartedAt:  startedAt,
+		Counters:   fakeCounters{processed: 7, lastSeq: &seq},
+	}
+
+	before := time.Now().UTC()
+	h.send(context.Background())
+	after := time.Now().UTC()
+
+	event := producer.next(t)
+	if producer.topics[0] != "account.service.heartbeat" {
+		t.Fatalf("unexpected topic %q", producer.topics[0])
+	}
+	if producer.keys[0] != identity.AccountID {
+		t.Fatalf("expected the accountId as the message key, got %q", producer.keys[0])
+	}
+	if event.EventType != eventTypeHeartbeat {
+		t.Fatalf("unexpected event type %q", event.EventType)
+	}
+	if event.Producer != identity.ServiceName {
+		t.Fatalf("unexpected envelope producer %q", event.Producer)
+	}
+
+	payload := decodeHeartbeat(t, event)
+	if payload.Status != "UP" {
+		t.Fatalf("expected status UP, got %q", payload.Status)
+	}
+	if payload.SecretKey != identity.SecretKey || payload.AccountID != identity.AccountID || payload.GroupID != identity.GroupID ||
+		payload.StrategyID != identity.StrategyID || payload.ServiceName != identity.ServiceName {
+		t.Fatalf("identity fields are not carried: %+v", payload)
+	}
+	if payload.InstanceID != "instance-1" {
+		t.Fatalf("unexpected instanceId %q", payload.InstanceID)
+	}
+	if !payload.StartedAt.Equal(startedAt) {
+		t.Fatalf("expected startedAt %v, got %v", startedAt, payload.StartedAt)
+	}
+	if payload.SentAt.Before(before) || payload.SentAt.After(after) {
+		t.Fatalf("expected sentAt between %v and %v, got %v", before, after, payload.SentAt)
+	}
+	if payload.ProcessedCandles != 7 {
+		t.Fatalf("expected processedCandles 7, got %d", payload.ProcessedCandles)
+	}
+	if payload.PublishedRecommendations != 0 {
+		t.Fatalf("expected publishedRecommendations 0, got %d", payload.PublishedRecommendations)
+	}
+	if payload.LastProcessedSequenceNumber == nil || *payload.LastProcessedSequenceNumber != 42 {
+		t.Fatalf("expected lastProcessedSequenceNumber 42, got %v", payload.LastProcessedSequenceNumber)
+	}
+}
+
+func TestHeartbeatSendKeepsSequenceNumberNullBeforeFirstCandle(t *testing.T) {
+	counterVariants := map[string]CandleCounters{
+		"counters without candles": fakeCounters{},
+		"no counters at all":       nil,
+	}
+
+	for name, counters := range counterVariants {
+		t.Run(name, func(t *testing.T) {
+			producer := &fakeProducer{signal: make(chan events.Envelope, 16)}
+			h := &Heartbeat{
+				Producer:   producer,
+				Topic:      "account.service.heartbeat",
+				Identity:   testIdentity(),
+				InstanceID: "instance-1",
+				StartedAt:  time.Now().UTC(),
+				Counters:   counters,
+			}
+
+			h.send(context.Background())
+
+			event := producer.next(t)
+			payload := decodeHeartbeat(t, event)
+			if payload.ProcessedCandles != 0 {
+				t.Fatalf("expected processedCandles 0, got %d", payload.ProcessedCandles)
+			}
+			if payload.LastProcessedSequenceNumber != nil {
+				t.Fatalf("expected nil lastProcessedSequenceNumber, got %d", *payload.LastProcessedSequenceNumber)
+			}
+
+			raw, err := json.Marshal(event)
+			if err != nil {
+				t.Fatalf("marshal envelope: %v", err)
+			}
+			if !strings.Contains(string(raw), `"lastProcessedSequenceNumber":null`) {
+				t.Fatalf("expected an explicit JSON null for lastProcessedSequenceNumber, got %s", raw)
+			}
+		})
+	}
+}
+
+func TestHeartbeatRunUsesConfiguredIntervalAndPublishesOncePerTick(t *testing.T) {
+	producer := &fakeProducer{signal: make(chan events.Envelope, 16)}
+	ticker := newManualTicker()
+	h := &Heartbeat{
+		Producer:   producer,
+		Topic:      "account.service.heartbeat",
+		Identity:   testIdentity(),
+		InstanceID: "instance-1",
+		StartedAt:  time.Now().UTC(),
+		Interval:   3 * time.Second,
+		newTicker:  ticker.factory,
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		h.Run(ctx)
+		close(done)
+	}()
+
+	if got := <-ticker.interval; got != 3*time.Second {
+		t.Fatalf("expected the configured interval, got %v", got)
+	}
+
+	ticker.ticks <- time.Now()
+	producer.next(t)
+	ticker.ticks <- time.Now()
+	producer.next(t)
+
+	cancel()
+	<-done
+	<-ticker.stopped
+
+	producer.mu.Lock()
+	defer producer.mu.Unlock()
+	if len(producer.produced) != 2 {
+		t.Fatalf("expected exactly one heartbeat per tick, got %d", len(producer.produced))
+	}
+}
+
+func TestHeartbeatRunDefaultsIntervalToFiveSeconds(t *testing.T) {
+	ticker := newManualTicker()
+	h := &Heartbeat{
+		Producer:  &fakeProducer{signal: make(chan events.Envelope, 16)},
+		Identity:  testIdentity(),
+		newTicker: ticker.factory,
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		h.Run(ctx)
+		close(done)
+	}()
+
+	if got := <-ticker.interval; got != 5*time.Second {
+		t.Fatalf("expected the 5s default interval, got %v", got)
+	}
+
+	cancel()
+	<-done
+}
+
+func TestHeartbeatRunKeepsGoingAfterProduceFailure(t *testing.T) {
+	producer := &fakeProducer{signal: make(chan events.Envelope, 16), failFor: 1}
+	ticker := newManualTicker()
+	h := &Heartbeat{
+		Producer:   producer,
+		Topic:      "account.service.heartbeat",
+		Identity:   testIdentity(),
+		InstanceID: "instance-1",
+		StartedAt:  time.Now().UTC(),
+		newTicker:  ticker.factory,
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		h.Run(ctx)
+		close(done)
+	}()
+	<-ticker.interval
+
+	ticker.ticks <- time.Now()
+	producer.next(t)
+
+	ticker.ticks <- time.Now()
+	second := producer.next(t)
+	if second.EventType != eventTypeHeartbeat {
+		t.Fatalf("expected the loop to publish again after a failure, got %q", second.EventType)
+	}
+
+	cancel()
+	<-done
+}
+
+func TestHeartbeatRunReturnsWhenContextIsCancelled(t *testing.T) {
+	ticker := newManualTicker()
+	h := &Heartbeat{
+		Producer:  &fakeProducer{signal: make(chan events.Envelope, 16)},
+		Identity:  testIdentity(),
+		newTicker: ticker.factory,
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		h.Run(ctx)
+		close(done)
+	}()
+	<-ticker.interval
+
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("Run did not return after the context was cancelled")
+	}
+	<-ticker.stopped
+}

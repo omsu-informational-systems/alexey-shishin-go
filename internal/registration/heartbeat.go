@@ -28,6 +28,8 @@ type Heartbeat struct {
 	Interval   time.Duration
 	Counters   CandleCounters
 	Logger     *slog.Logger
+
+	newTicker func(time.Duration) (<-chan time.Time, func())
 }
 
 func (h *Heartbeat) log() *slog.Logger {
@@ -43,17 +45,25 @@ func (h *Heartbeat) Run(ctx context.Context) {
 		interval = defaultHeartbeatEvery
 	}
 
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
+	ticks, stop := h.tickerFor(interval)
+	defer stop()
 
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
+		case <-ticks:
 			h.send(ctx)
 		}
 	}
+}
+
+func (h *Heartbeat) tickerFor(interval time.Duration) (<-chan time.Time, func()) {
+	if h.newTicker != nil {
+		return h.newTicker(interval)
+	}
+	ticker := time.NewTicker(interval)
+	return ticker.C, ticker.Stop
 }
 
 func (h *Heartbeat) send(ctx context.Context) {
