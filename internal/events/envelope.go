@@ -15,7 +15,7 @@ type Envelope struct {
 	SchemaVersion string    `json:"schemaVersion"`
 	OccurredAt    time.Time `json:"occurredAt"`
 	CorrelationID string    `json:"correlationId"`
-	CausationID   *string   `json:"causationId,omitempty"`
+	CausationID   *string   `json:"causationId"`
 	Producer      string    `json:"producer"`
 	Payload       any       `json:"payload"`
 }

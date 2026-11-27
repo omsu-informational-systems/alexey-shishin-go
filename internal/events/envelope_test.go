@@ -67,7 +67,7 @@ func TestEnvelopeRoundTrip(t *testing.T) {
 	}
 }
 
-func TestEnvelopeCausationIDOmittedWhenNil(t *testing.T) {
+func TestEnvelopeCausationIDSerializedAsNullWhenNil(t *testing.T) {
 	e := NewEnvelope("account.registration.request", "corr-2", "vwap-reversion", nil, RegistrationRequestPayload{})
 
 	raw, err := json.Marshal(e)
@@ -79,7 +79,11 @@ func TestEnvelopeCausationIDOmittedWhenNil(t *testing.T) {
 	if err := json.Unmarshal(raw, &asMap); err != nil {
 		t.Fatalf("unmarshal to map: %v", err)
 	}
-	if _, present := asMap["causationId"]; present {
-		t.Fatalf("expected causationId to be omitted when nil, got %v", asMap["causationId"])
+	value, present := asMap["causationId"]
+	if !present {
+		t.Fatalf("expected causationId to be present as null, got keys %v", asMap)
+	}
+	if value != nil {
+		t.Fatalf("expected causationId to be null, got %v", value)
 	}
 }
