@@ -79,7 +79,15 @@ docker build -t vwap-reversion .
 docker run --rm --env-file .env -p 8080:8080 vwap-reversion
 ```
 
-Остановка (graceful shutdown по SIGTERM): `docker stop <container_id>`.
+В Docker Compose:
+
+```bash
+docker compose up --build
+```
+
+Фоновый режим — `docker compose up --build -d`, логи — `docker compose logs -f service`.
+
+Остановка (graceful shutdown по SIGTERM): `docker stop <container_id>` или `docker compose down`.
 
 ## Проверка состояния
 
