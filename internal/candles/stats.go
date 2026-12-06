@@ -48,6 +48,15 @@ func (s *Stats) HandleCandle(_ context.Context, _ events.Envelope, payload event
 	return nil
 }
 
+func (s *Stats) RestoreLastProcessedSequenceNumber(seq int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.lastSeq != nil {
+		return
+	}
+	s.lastSeq = &seq
+}
+
 func (s *Stats) ProcessedCandles() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
