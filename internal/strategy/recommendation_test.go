@@ -15,15 +15,31 @@ import (
 	"github.com/omsu-informational-systems/alexey-shishin/internal/events"
 )
 
+type callLog struct {
+	calls []string
+}
+
+func (l *callLog) add(call string) {
+	l.calls = append(l.calls, call)
+}
+
 type fakePublisher struct {
 	calls     int
 	lastTopic string
 	lastKey   string
 	lastEvent events.Envelope
+	lastCtx   context.Context
+	ctxErr    error
 	err       error
+	log       *callLog
 }
 
-func (p *fakePublisher) Produce(_ context.Context, topic, key string, event events.Envelope) error {
+func (p *fakePublisher) Produce(ctx context.Context, topic, key string, event events.Envelope) error {
+	if p.log != nil {
+		p.log.add("Produce")
+	}
+	p.lastCtx = ctx
+	p.ctxErr = ctx.Err()
 	p.calls++
 	p.lastTopic = topic
 	p.lastKey = key

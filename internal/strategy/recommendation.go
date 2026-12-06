@@ -2,6 +2,7 @@ package strategy
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync/atomic"
@@ -22,6 +23,7 @@ type Handler struct {
 	Identity  account.Identity
 	Topic     string
 	Logger    *slog.Logger
+	Journal   processingJournal
 
 	published int64
 }
@@ -40,10 +42,95 @@ func (h *Handler) clockNow() time.Time {
 	return time.Now()
 }
 
+func (h *Handler) journal() journalProtocol {
+	if h.Journal == nil {
+		return noJournal{}
+	}
+	return durableJournal{h.Journal}
+}
+
 func (h *Handler) HandleCandle(ctx context.Context, env events.Envelope, payload events.CandleClosedPayload) error {
+	journal := h.journal()
+
+	prior, err := journal.Prior(ctx, env, payload)
+	if err != nil {
+		return fmt.Errorf("strategy: journal prior: %w", err)
+	}
+
+	switch prior.Status {
+	case PriorObserved, PriorPublished:
+		h.logAlreadyProcessed(env, payload)
+		return nil
+	case PriorPending:
+		return h.republish(ctx, journal, env, payload, prior.Recommendation)
+	}
+
 	start := h.clockNow()
 	decision := h.Strategy.Decide(payload)
+	envelope := h.buildEnvelope(env, payload, decision, start)
 
+	segmentCtx, cancel := journal.segmentContext(ctx)
+	defer cancel()
+
+	if err := journal.Record(segmentCtx, env, payload, envelope); err != nil {
+		if errors.Is(err, ErrAlreadyRecorded) {
+			h.logAlreadyProcessed(env, payload)
+			return nil
+		}
+		return fmt.Errorf("strategy: journal record: %w", err)
+	}
+
+	if err := h.publish(segmentCtx, journal, env, envelope); err != nil {
+		return err
+	}
+
+	h.logPublished(env, payload, decision.Signal)
+	return nil
+}
+
+func (h *Handler) republish(ctx context.Context, journal journalProtocol, env events.Envelope, payload events.CandleClosedPayload, stored events.Envelope) error {
+	envelope, err := h.withSecretKey(stored)
+	if err != nil {
+		return fmt.Errorf("strategy: restore stored recommendation: %w", err)
+	}
+
+	segmentCtx, cancel := journal.segmentContext(ctx)
+	defer cancel()
+
+	if err := h.publish(segmentCtx, journal, env, envelope); err != nil {
+		return err
+	}
+
+	h.logPublished(env, payload, signalOf(envelope))
+	return nil
+}
+
+func (h *Handler) publish(ctx context.Context, journal journalProtocol, env events.Envelope, envelope events.Envelope) error {
+	if err := h.Publisher.Produce(ctx, h.Topic, env.EventID, envelope); err != nil {
+		h.log().Error("recommendation publish failed",
+			"eventId", env.EventID,
+			"correlationId", env.CorrelationID,
+			"error", err.Error(),
+		)
+		return fmt.Errorf("strategy: produce recommendation: %w", err)
+	}
+
+	atomic.AddInt64(&h.published, 1)
+	h.markPublished(ctx, journal, env)
+	return nil
+}
+
+func (h *Handler) markPublished(ctx context.Context, journal journalProtocol, env events.Envelope) {
+	if err := journal.MarkPublished(ctx, env.EventID); err != nil {
+		h.log().Warn("recommendation publication mark failed",
+			"eventId", env.EventID,
+			"correlationId", env.CorrelationID,
+			"error", err.Error(),
+		)
+	}
+}
+
+func (h *Handler) buildEnvelope(env events.Envelope, payload events.CandleClosedPayload, decision Decision, start time.Time) events.Envelope {
 	recommendationID := deterministicID(env.EventID, h.Identity.AccountID, h.Identity.StrategyID, "recommendation")
 	eventID := deterministicID(env.EventID, h.Identity.AccountID, h.Identity.StrategyID, "event")
 
@@ -72,7 +159,7 @@ func (h *Handler) HandleCandle(ctx context.Context, env events.Envelope, payload
 	recPayload.ProcessingTimeMs = processingTimeMs
 
 	causationID := env.EventID
-	envelope := events.Envelope{
+	return events.Envelope{
 		EventID:       eventID,
 		EventType:     events.EventTypeRecommendationCreated,
 		SchemaVersion: events.SchemaVersion,
@@ -82,18 +169,36 @@ func (h *Handler) HandleCandle(ctx context.Context, env events.Envelope, payload
 		Producer:      h.Identity.ServiceName,
 		Payload:       recPayload,
 	}
+}
 
-	if err := h.Publisher.Produce(ctx, h.Topic, env.EventID, envelope); err != nil {
-		h.log().Error("recommendation publish failed",
-			"eventId", env.EventID,
-			"correlationId", env.CorrelationID,
-			"error", err.Error(),
-		)
-		return fmt.Errorf("strategy: produce recommendation: %w", err)
+func (h *Handler) withSecretKey(stored events.Envelope) (events.Envelope, error) {
+	var payload events.RecommendationCreatedPayload
+	if err := stored.DecodePayload(&payload); err != nil {
+		return events.Envelope{}, err
 	}
+	payload.SecretKey = h.Identity.SecretKey
+	stored.Payload = payload
+	return stored, nil
+}
 
-	atomic.AddInt64(&h.published, 1)
+func signalOf(envelope events.Envelope) string {
+	payload, ok := envelope.Payload.(events.RecommendationCreatedPayload)
+	if !ok {
+		return ""
+	}
+	return payload.Signal
+}
 
+func (h *Handler) logAlreadyProcessed(env events.Envelope, payload events.CandleClosedPayload) {
+	h.log().Info("candle already processed",
+		"eventId", env.EventID,
+		"runId", payload.RunID,
+		"ticker", payload.Instrument.Ticker,
+		"sequenceNumber", payload.SequenceNumber,
+	)
+}
+
+func (h *Handler) logPublished(env events.Envelope, payload events.CandleClosedPayload, signal string) {
 	candleAgeMs := h.clockNow().Sub(env.OccurredAt).Milliseconds()
 	if candleAgeMs < 0 {
 		candleAgeMs = 0
@@ -105,10 +210,9 @@ func (h *Handler) HandleCandle(ctx context.Context, env events.Envelope, payload
 		"runId", payload.RunID,
 		"ticker", payload.Instrument.Ticker,
 		"sequenceNumber", payload.SequenceNumber,
-		"signal", decision.Signal,
+		"signal", signal,
 		"candleAgeMs", candleAgeMs,
 	)
-	return nil
 }
 
 func metadataOrEmpty(metadata map[string]any) map[string]any {
