@@ -1,6 +1,6 @@
 # Проектный документ: vwap-reversion
 
-**Последняя ревизия:** 2026-11-27 (Задание 2: Kafka-интеграция)
+**Последняя ревизия:** 2026-12-06 (Задание 3: сценарии использования и рекомендация `HOLD`)
 
 ## Замысел
 
@@ -14,6 +14,12 @@
 (`account.registration.request/result`), периодический heartbeat
 (`account.service.heartbeat`) и приём рыночных свечей
 (`market.candle.closed`). 
+- В рамках Задания 3 (`semester-1-hold`) описаны сценарии использования
+([use-cases.md](use-cases.md)) и требования, связанные с задачами трекера
+([requirements.md](requirements.md)); сервис на каждую корректную свечу не
+старше порога возраста (по умолчанию 20 с) публикует рекомендацию `HOLD`
+(`strategy.recommendation.created`), устаревшие свечи пропускает без публикации,
+а свечу проверяет до обработки.
 
 ## Торговая идея (допущение)
 
@@ -42,6 +48,10 @@
 рыночных данных (Задание 2).
 - Зафиксировать архитектуру и план работ на схемах и в трекере задач до
 реализации самой торговой логики (Задание 2).
+- Описать ключевые сценарии использования, вывести из них требования,
+ограничения, допущения и риски, связать их с задачами трекера и ответить на
+каждую корректную свечу не старше порога возраста рекомендацией `HOLD`, а на
+устаревшую не отвечать (Задание 3).
 
 **Задачи.**
 
@@ -65,6 +75,17 @@ Kafka-подключение, регистрацию, приём свечей, �
 со стабильными идентификаторами и периодический heartbeat (Задание 2).
 - Реализовать приём `market.candle.closed` со структурными логами и
 устойчивостью к временному обрыву брокера (Задание 2).
+- Описать пять сценариев использования в `docs/use-cases.md` и требования в
+`docs/requirements.md`, актуализировать состояние задач в трекере (Задание 3).
+- Проверять обёртку и обязательные поля свечи до обработки; некорректное
+сообщение пропускать, не останавливая получателя (Задание 3).
+- Публиковать на каждую корректную свечу не старше порога возраста одну
+рекомендацию `HOLD` в `strategy.recommendation.created` со связью с исходной
+свечой и стабильными идентификаторами при повторной доставке; покрыть
+преобразование автотестом и примером сообщения (Задание 3).
+- Пропускать без публикации свечи старше порога возраста
+(`RECOMMENDATION_MAX_CANDLE_AGE`, по умолчанию 20 с), чтобы накопленные свечи не
+задерживали ответы на текущие; пропуск писать в журнал (Задание 3).
 
 **Ожидаемый результат.** В Git-репозитории лежат этот проектный документ,
 исходный код сервиса, `Dockerfile` и `README.md` с командами сборки и
@@ -73,7 +94,12 @@ Kafka-подключение, регистрацию, приём свечей, �
 Kafka-подсистем. Сервис регистрируется на платформе `omsu.7bits.it`
 стабильными идентификаторами, публикует heartbeat и устойчиво читает поток
 `market.candle.closed`, логируя его структурно; контекстная и компонентная
-схемы решения и план работ в трекере задач лежат рядом с кодом.
+схемы решения и план работ в трекере задач лежат рядом с кодом. Сервис
+отвечает на каждую корректную свечу не старше порога возраста одной
+рекомендацией `HOLD` (`strategy.recommendation.created`), на устаревшую не
+отвечает; сценарии использования описаны в
+[use-cases.md](use-cases.md), требования с привязкой к задачам трекера — в
+[requirements.md](requirements.md).
 
 ## Границы
 
@@ -94,17 +120,36 @@ producer/consumer с ручным commit, собственный тип `broker.
 - Heartbeat (`internal/heartbeat`): счётчики берёт через узкие интерфейсы
 `candleCounters`/`recommendationCounter`, объявленные на своей стороне.
 - Приём рыночных свечей `market.candle.closed` (`internal/candles`): цикл
-чтения вызывает цепочку `candles.Handler` (`LogHandler` — структурный лог,
-`Stats` — счётчики), commit — после успеха всех обработчиков. Будущая
-публикация `HOLD` подключается новым `Handler` без правки потребителя.
+чтения проверяет обёртку и обязательные поля свечи (некорректное сообщение
+пропускается с предупреждением и commit), затем вызывает цепочку
+`candles.Handler` (`Stats` — счётчики, `strategy.FreshnessGuard` над
+`strategy.Handler` — рекомендация, `LogHandler` — структурный лог); commit —
+после успеха всех обработчиков, в том числе после пропуска устаревшей свечи.
+Новые обработчики подключаются без правки потребителя.
+- Рекомендация `HOLD` (`internal/strategy`): интерфейс `Strategy`, объявленный
+на стороне потребителя, реализация `HoldStrategy` (всегда `HOLD`, `confidence`
+0, `suggestedQuantity` 0) и `Handler`, который собирает
+`strategy.recommendation.created` и публикует его синхронно, по одному на
+свечу; `eventId` и `recommendationId` выводятся детерминированно из `eventId`
+свечи и идентичности сервиса, поэтому при повторной доставке они не меняются.
+`FreshnessGuard` оборачивает `Handler`: возраст свечи — разница между текущим
+временем и `occurredAt` обёртки; свеча строго старше порога
+(`RECOMMENDATION_MAX_CANDLE_AGE`, по умолчанию 20 с, `0` отключает проверку) не
+доходит до `Handler`, сервис пишет предупреждение «stale candle, recommendation
+skipped» с `candleAgeMs` и `maxCandleAgeMs`, а позиция чтения фиксируется.
+Счётчик `publishedRecommendations` в heartbeat считает только реально
+опубликованные рекомендации.
 - Сценарий запуска (`internal/app`): регистрация, затем heartbeat и приём
 свечей только после `REGISTERED`; при `REJECTED` ничего не стартует.
 - Процесс сборки, контейнеризация, конфигурация через переменные окружения.
 
 **Не входит в сервис (сейчас):**
 
-- Сама логика торговой стратегии (расчёт VWAP, принятие решений) и
-публикация `strategy.recommendation.*` (включая `HOLD`) 
+- Сама логика торговой стратегии: расчёт VWAP, сигналы `BUY`/`SELL`,
+`confidence` больше нуля, пометка `DEGRADED` — Задание 4. Сейчас сервис
+публикует только `HOLD`.
+- Чтение `strategy.recommendation.result`, дедупликация и упорядочение входящих
+свечей.
 - Подключение реальной БД — `components` в ответе `/health` всё ещё не
 включает БД-чекер.
 - Любой auth-middleware — в проекте его пока нет; правило на будущее:
@@ -136,8 +181,8 @@ producer/consumer с ручным commit, собственный тип `broker.
 | `omsu.7bits.it` (задания)                               | вход (ручное чтение) | HTTPS/JSON                                                           | текст задания                                                                                                                                                                           | логин/пароль, в `.env`            | вне кода сервиса                                      |
 | `omsu.7bits.it` (регистрация)                           | выход → вход         | Kafka `account.registration.request` → `account.registration.result` | `secretKey, accountId, accountName, groupId, strategyId, strategyName, serviceName, description?` → `status (REGISTERED/REJECTED), reason`                                              | SASL\_SSL/SCRAM-SHA-256           | реализовано                                           |
 | `omsu.7bits.it` (heartbeat)                             | выход                | Kafka `account.service.heartbeat`, \~5 с                             | `secretKey, accountId, groupId, strategyId, serviceName, instanceId, status, startedAt, sentAt, processedCandles, publishedRecommendations, lastProcessedSequenceNumber, metadata`      | SASL\_SSL/SCRAM-SHA-256           | реализовано                                           |
-| `omsu.7bits.it` (свечи)                                 | вход                 | Kafka `market.candle.closed`                                         | `runId, groupId, instrument{ticker, figi, currency, lotSize}, timeframe, sequenceNumber, candleTime, tradingDate, sessionPhase, open/high/low/close (decimal-строки), volume, isWarmup` | SASL\_SSL/SCRAM-SHA-256           | реализовано (только приём и структурный лог)          |
-| `omsu.7bits.it` (рекомендации)                          | выход                | Kafka `strategy.recommendation.*`                                    | рекомендация (`HOLD` и т.д.)                                                                                                                                                            | SASL\_SSL/SCRAM-SHA-256           | **вне объёма Задания 2** — отдельная задача в трекере |
+| `omsu.7bits.it` (свечи)                                 | вход                 | Kafka `market.candle.closed`                                         | `runId, groupId, instrument{ticker, figi, currency, lotSize}, timeframe, sequenceNumber, candleTime, tradingDate, sessionPhase, open/high/low/close (decimal-строки), volume, isWarmup` | SASL\_SSL/SCRAM-SHA-256           | реализовано (проверка полей, приём и структурный лог) |
+| `omsu.7bits.it` (рекомендации)                          | выход                | Kafka `strategy.recommendation.created`                              | `recommendationId, sourceEventId, runId, sequenceNumber, instrument, secretKey, strategyId, accountId, groupId, signal, confidence, suggestedQuantity, dataQuality, reason, processingTimeMs, metadata` | SASL\_SSL/SCRAM-SHA-256           | реализовано (Задание 3): одна рекомендация `HOLD` на свечу не старше порога возраста, устаревшие свечи пропускаются |
 
 
 Контракт событий Kafka задокументирован в `internal/events` (обёртка
@@ -150,14 +195,15 @@ producer/consumer с ручным commit, собственный тип `broker.
 | ------------------------------------------------------ | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | HTTP-сервер (`internal/httpserver`)                    | Приём HTTP-запросов, роутинг, таймауты       | Регистрация маршрутов, graceful shutdown                                                                               | реализован                                                                                             |
 | Health-подсистема (`internal/health`)                  | Агрегация статуса сервиса и его зависимостей | Интерфейс `Checker`, правило агрегации статуса                                                                         | реализован, 4 checker'а (`registration`, `kafka-producer`, `registration-reader`, `candle-reader`) |
-| Конфигурация (`internal/config`)                       | Чтение параметров среды                      | `PORT`, `SERVICE_NAME`, `SERVICE_VERSION`, Kafka- и account-переменные                                                 | реализован, `Load() (Config, error)` без `os.Exit` внутри                                              |
+| Конфигурация (`internal/config`)                       | Чтение параметров среды                      | `PORT`, `SERVICE_NAME`, `SERVICE_VERSION`, Kafka- и account-переменные, `TOPIC_RECOMMENDATION_CREATED`, `RECOMMENDATION_MAX_CANDLE_AGE` | реализован, `Load() (Config, error)` без `os.Exit` внутри                                              |
 | Event Envelope / Models (`internal/events`)            | Общий конверт события и 4 payload-модели     | UUIDv4 на `crypto/rand`, decimal-поля свечи как строки                                                                 | реализован                                                                                             |
 | Kafka Connector (`internal/broker`)                    | Транспорт к `omsu.7bits.it:9094`             | `kafka.Dialer`/`kafka.Transport` с SASL SCRAM-SHA-256, producer/consumer с ручным commit, retry+backoff, health-чекеры | реализован (`github.com/segmentio/kafka-go`, без cgo)                                                  |
 | Registration (`internal/registration`)                 | Регистрация сервиса                          | Flow читателя→publish→матчинг ответа, повтор запроса                                                                   | реализован                                                                                             |
 | Heartbeat (`internal/heartbeat`)                       | Периодический heartbeat                      | Тикер \~5 с, счётчики через узкие интерфейсы, `metadata`                                                               | реализован                                                                                             |
-| Candle Consumer (`internal/candles`)                   | Приём `market.candle.closed`                 | Цикл чтения + цепочка `Handler` (`LogHandler`, `Stats`), commit после всех обработчиков                                | реализован                                                                                             |
+| Candle Consumer (`internal/candles`)                   | Приём `market.candle.closed`                 | Проверка обёртки и полей свечи, цикл чтения + цепочка `Handler` (`Stats`, `strategy.FreshnessGuard`, `LogHandler`), commit после всех обработчиков | реализован                                                                                             |
 | Application (`internal/app`)                           | Сценарий запуска                             | Регистрация → запуск heartbeat и свечей только после `REGISTERED`                                                       | реализован                                                                                             |
-| Strategy Engine                                        | Расчёт VWAP, публикация рекомендаций         | —                                                                                                                      | **предусмотрено, не реализовано** — следующее задание                                                  |
+| Strategy Handler (`internal/strategy`)                 | Рекомендация на каждую корректную свечу не старше порога | `Strategy` + `HoldStrategy`, детерминированные `eventId`/`recommendationId`, синхронная публикация через producer, `FreshnessGuard` пропускает устаревшие свечи | реализован (Задание 3): всегда `HOLD`                                                                  |
+| Strategy Engine (VWAP)                                 | Расчёт VWAP, сигналы `BUY`/`SELL`            | —                                                                                                                      | **предусмотрено, не реализовано** — Задание 4, подключается как ещё одна реализация `Strategy`          |
 | БД                                                     | Хранение состояния стратегии/истории         | —                                                                                                                      | **предусмотрено, не реализовано** в этой итерации                                                      |
 
 
@@ -172,12 +218,14 @@ producer/consumer с ручным commit, собственный тип `broker.
 ![C4-диаграмма контекста: vwap-reversion, куратор, студент-оператор и платформа omsu.7bits.it](diagrams/c4-context.svg)
 
 Компоненты сервиса: `main` собирает зависимости, `app` запускает регистрацию, а
-после `REGISTERED` — heartbeat и приём свечей; весь обмен с Kafka идёт через
-`internal/broker`:
+после `REGISTERED` — heartbeat и приём свечей; `candles` передаёт корректную
+свечу в `internal/strategy`: там проверяется возраст свечи, затем формируется
+рекомендация; весь обмен с Kafka идёт через `internal/broker`:
 
 ![C4-диаграмма компонентов vwap-reversion: пакеты internal и их вызовы до Kafka платформы](diagrams/c4-component-service.svg)
 
-Strategy Engine и БД на схемах нет — они не реализованы (см. «Компоненты»).
+Расчётного Strategy Engine (VWAP) и БД на схемах нет — они не реализованы
+(см. «Компоненты»).
 
 Источник правды — JSON-модели `docs/diagrams/c4-context.json` и
 `docs/diagrams/c4-component-service.json`. `.svg` рендерится из модели навыком
@@ -214,7 +262,7 @@ python3 <docs-c4>/scripts/render.py docs/diagrams/c4-component-service.json
 | Контейнеризация                             | Docker (multi-stage: `golang:1.26-alpine` → `alpine:3.20`) | Multi-stage убирает тулчейн из финального образа; `alpine`, а не `scratch`, выбран ради CA-сертификатов — в Задании 2 они действительно нужны TLS-подключению к Kafka (SASL\_SSL), что подтверждает решение Задания 1.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | Тестирование                                | `go test` (stdlib) + `net/http/httptest`                   | Встроено в Go, не требует отдельного test-runner'а; `httptest` достаточен для проверки HTTP-хендлеров без поднятия реального сокета. Kafka-зависимый код (`internal/broker`, `internal/registration`, `internal/candles`) тестируется через DI-интерфейсы (fake Producer/Consumer), без сети.                                                                                                                                                                                                                                                                                                                                                                                                         |
 | CI (план, не настроено)                     | GitHub Actions                                             | Нативная интеграция с GitHub-хостингом репозитория; конкретный workflow-файл — вне объёма Задания 1 и Задания 2.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| Трекер задач                                | GitHub Issues                                              | Привязан к тому же репозиторию, не требует отдельного сервиса для одного разработчика. Решение принято и реализовано в Задании 2: 5 issues на `omsu-informational-systems/alexey-shishin-go` (Kafka-подключение, регистрация, приём свечи, публикация `HOLD`, реализация стратегии), ссылка — в README.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Трекер задач                                | GitHub Issues                                              | Привязан к тому же репозиторию, не требует отдельного сервиса для одного разработчика. Решение принято и реализовано в Задании 2: 5 issues на `omsu-informational-systems/alexey-shishin-go` (Kafka-подключение, регистрация, приём свечи, публикация `HOLD`, реализация стратегии), ссылка — в README. В Задании 3 требования привязаны к этим задачам, их состояние — в [requirements.md](requirements.md).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | Документация                                | Markdown в репозитории (`docs/`, `README.md`)              | Версионируется вместе с кодом, не требует отдельного вики-движка.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | БД (пока не выбрана)                        | Решение отложено                                           | `components` в `/health` пока не включает БД-чекер; выбор (Postgres/SQLite/иное) привязан к задаче хранения состояния стратегии в будущем задании, делать его раньше рано.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Брокер сообщений                            | Kafka                                                      | Выбор задан платформой `omsu.7bits.it` (события `account.registration.*`, `account.service.heartbeat`, `market.candle.closed`) — не альтернатива, а внешнее требование. В Задании 2 реализован клиентом **`github.com/segmentio/kafka-go`** — pure Go без cgo/librdkafka, в отличие от `confluent-kafka-go`. Выбор принципиален для multi-stage Alpine-сборки: `confluent-kafka-go` тянет `librdkafka-dev`/`gcc` в builder и `librdkafka.so` в runtime, что либо ломает `CGO_ENABLED=0`, либо требует Alpine-специфичных dev-пакетов и усложняет Dockerfile; `kafka-go` даёт встроенный `sasl/scram` под SCRAM-SHA-256 и модель ручного commit (`enable.auto.commit=false`-эквивалент) без этой цены. |
@@ -264,3 +312,25 @@ python3 <docs-c4>/scripts/render.py docs/diagrams/c4-component-service.json
  в том числе при повторном запуске с теми же идентификаторами, свечи
  `market.candle.closed` приходят. Код, конфигурация и юнит-тесты от реальных
  значений не зависят (DI-фейки).
+10. **Открытый вопрос к преподавателю (Задание 3), частично закрыт замером.**
+ Значение окна ожидания рекомендаций. В документации платформы числа нет: окно
+ задаётся настройкой запуска, фиксированных 20 секунд нет, в свече срока нет.
+ Замер 2026-12-06 по `strategy.recommendation.result` (585 результатов
+ `ACCEPTED` на 108 свечей, результат через 20,04–50,2 с после публикации свечи,
+ медиана 23,1 с) даёт оценку около 20 с. Это эмпирическая оценка, преподаватель
+ её не подтвердил. Порог возраста свечи по умолчанию (20 с) выбран по ней и
+ меняется переменной `RECOMMENDATION_MAX_CANDLE_AGE`. Подробности и второй
+ открытый вопрос — в [requirements.md](requirements.md) (Q-1, Q-2).
+11. **Решение (Задание 3).** «Одна рекомендация на валидную свечу не старше
+ порога» — одна публикация на одну обработку свечи плюс одинаковые `eventId` и
+ `recommendationId` при повторной доставке: Kafka доставляет «не менее одного
+ раза», точное «один раз» недостижимо. Рекомендация отправляется и на свечу
+ прогрева (`isWarmup`). На устаревшую свечу рекомендации нет.
+12. **Решение (Задание 3).** Свечи старше порога пропускаются без публикации:
+ после простоя сервиса архивные свечи стоят в очереди перед текущими. 2026-12-06,
+ до введения порога, группа `<KAFKA_GROUP_ID>.candles` отставала на 3097 и 5890
+ сообщений на двух разделах; из 108 текущих свечей ответ ушёл на 30, ни один не
+ уложился в 20 с, на архивные свечи опубликовано 2723 бесполезные рекомендации.
+ Возраст считается по часам хоста и `occurredAt` свечи: если часы хоста
+ опережают платформу больше чем на порог, ответы прекращаются; `candleAgeMs` в
+ журнале это показывает (риск R-12 в [requirements.md](requirements.md)).
