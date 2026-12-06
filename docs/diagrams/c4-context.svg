@@ -1,18 +1,18 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1691 754" width="1691" height="754" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
-<!-- c4-model sha256:c9a99866e898e4044107dd77e82daf9b31516f41dfd3832cd71c0c3e67778849 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1985 754" width="1985" height="754" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<!-- c4-model sha256:1c4975c07632792436b30fc741ca2a2b47c6af3f64c3a65428c8703c4bb7b6e6 -->
 <title>vwap-reversion — контекст</title>
 <defs>
 <marker id="m5F5E5A" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,1 L9,5 L0,9 z" fill="#5F5E5A"/></marker>
 </defs>
-<rect width="1691" height="754" fill="#fff"/>
+<rect width="1985" height="754" fill="#fff"/>
 <text x="30" y="30" font-size="18" font-weight="bold" fill="#2C2C2A">vwap-reversion — контекст</text>
 <text x="30" y="50" font-size="11.5" fill="#5F5E5A">Вызывающий сверху, вызываемый снизу: стрелки идут вниз. На стрелке: что делает вызов и [формат/транспорт].</text>
-<text x="30" y="66" font-size="11.5" fill="#5F5E5A">Рекомендации strategy.recommendation.* — вне объёма Задания 2, на схеме их нет</text>
+<text x="30" y="66" font-size="11.5" fill="#5F5E5A">Каждая свежая валидная свеча market.candle.closed даёт одну рекомендацию HOLD в strategy.recommendation.created (стрелка 4); устаревшие свечи пропускаются без публикации</text>
 <g transform="translate(0,86)">
-<rect x="0" y="32" width="1691" height="80" fill="#FAF9F5"/>
+<rect x="0" y="32" width="1985" height="80" fill="#FAF9F5"/>
 <text x="30" y="76.0" font-size="12.5" font-weight="bold" fill="#5F5E5A">Люди</text>
 <text x="30" y="220.0" font-size="12.5" font-weight="bold" fill="#5F5E5A">Система</text>
-<rect x="0" y="320" width="1691" height="80" fill="#FAF9F5"/>
+<rect x="0" y="320" width="1985" height="80" fill="#FAF9F5"/>
 <text x="30" y="364.0" font-size="12.5" font-weight="bold" fill="#5F5E5A">Внешние системы</text>
 <rect x="420.0" y="40" width="240" height="64" rx="32.0" fill="#FBEAF0" stroke="#993556" stroke-width="1.5"/>
 <text x="540.0" y="70.0" text-anchor="middle" font-size="13" font-weight="bold" fill="#4B1528">Куратор практики</text>
@@ -45,17 +45,17 @@
 <rect x="30.0" y="509" width="22" height="14" rx="7" fill="#FBEAF0" stroke="#993556"/><text x="59.0" y="520" font-size="11.5" fill="#444441">Пользователь</text>
 <rect x="161.7" y="509" width="22" height="14" rx="3" fill="#E6F1FB" stroke="#185FA5"/><text x="190.7" y="520" font-size="11.5" fill="#444441">Наш сервис</text>
 <rect x="280.2" y="509" width="22" height="14" rx="3" fill="#F1EFE8" stroke="#5F5E5A" stroke-dasharray="4 3"/><text x="309.2" y="520" font-size="11.5" fill="#444441">Внешняя система</text>
-<text x="30" y="568" font-size="14" font-weight="bold" fill="#2C2C2A">Связи</text><line x1="30" y1="578" x2="1661" y2="578" stroke="#B4B2A9"/>
+<text x="30" y="568" font-size="14" font-weight="bold" fill="#2C2C2A">Связи</text><line x1="30" y1="578" x2="1955" y2="578" stroke="#B4B2A9"/>
 <text x="30" y="596" font-size="11" fill="#5F5E5A">№</text>
 <text x="70" y="596" font-size="11" fill="#5F5E5A">Кто вызывает → кого</text>
 <text x="418" y="596" font-size="11" fill="#5F5E5A">Что делает</text>
-<text x="1467" y="596" font-size="11" fill="#5F5E5A">Протокол</text>
+<text x="1761" y="596" font-size="11" fill="#5F5E5A">Протокол</text>
 <circle cx="38" cy="614" r="8.5" fill="#5F5E5A"/><text x="38" y="617.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">1</text>
-<text x="70" y="618" font-size="12" font-weight="bold" fill="#2C2C2A">Куратор практики → Платформа omsu.7bits.it</text><text x="418" y="618" font-size="12" fill="#2C2C2A">Публикует задания с критериями приёмки и принимает результат</text><text x="1467" y="618" font-size="11" fill="#5F5E5A"></text>
+<text x="70" y="618" font-size="12" font-weight="bold" fill="#2C2C2A">Куратор практики → Платформа omsu.7bits.it</text><text x="418" y="618" font-size="12" fill="#2C2C2A">Публикует задания с критериями приёмки и принимает результат</text><text x="1761" y="618" font-size="11" fill="#5F5E5A"></text>
 <circle cx="38" cy="638" r="8.5" fill="#5F5E5A"/><text x="38" y="641.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">2</text>
-<text x="70" y="642" font-size="12" font-weight="bold" fill="#2C2C2A">Студент-оператор → vwap-reversion</text><text x="418" y="642" font-size="12" fill="#2C2C2A">Собирает Docker-образ, запускает сервис с env-переменными, читает агрегированный статус</text><text x="1467" y="642" font-size="11" fill="#5F5E5A">HTTP, GET /health</text>
+<text x="70" y="642" font-size="12" font-weight="bold" fill="#2C2C2A">Студент-оператор → vwap-reversion</text><text x="418" y="642" font-size="12" fill="#2C2C2A">Собирает Docker-образ, запускает сервис с env-переменными, читает агрегированный статус</text><text x="1761" y="642" font-size="11" fill="#5F5E5A">HTTP, GET /health</text>
 <circle cx="38" cy="662" r="8.5" fill="#5F5E5A"/><text x="38" y="665.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">3</text>
-<text x="70" y="666" font-size="12" font-weight="bold" fill="#2C2C2A">Студент-оператор → Платформа omsu.7bits.it</text><text x="418" y="666" font-size="12" fill="#2C2C2A">Читает задания вручную через GET /api/public/practice-assignments; код сервиса этот API не вызывает</text><text x="1467" y="666" font-size="11" fill="#5F5E5A">HTTPS, Basic Auth</text>
+<text x="70" y="666" font-size="12" font-weight="bold" fill="#2C2C2A">Студент-оператор → Платформа omsu.7bits.it</text><text x="418" y="666" font-size="12" fill="#2C2C2A">Читает задания вручную через GET /api/public/practice-assignments; код сервиса этот API не вызывает</text><text x="1761" y="666" font-size="11" fill="#5F5E5A">HTTPS, Basic Auth</text>
 <circle cx="38" cy="686" r="8.5" fill="#5F5E5A"/><text x="38" y="689.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">4</text>
-<text x="70" y="690" font-size="12" font-weight="bold" fill="#2C2C2A">vwap-reversion → Платформа omsu.7bits.it</text><text x="418" y="690" font-size="12" fill="#2C2C2A">Пишет account.registration.request и account.service.heartbeat; читает account.registration.result и топик свечей CANDLE_TOPIC (market.candle.closed)</text><text x="1467" y="690" font-size="11" fill="#5F5E5A">Kafka, SASL_SSL + SCRAM-SHA-256</text>
+<text x="70" y="690" font-size="12" font-weight="bold" fill="#2C2C2A">vwap-reversion → Платформа omsu.7bits.it</text><text x="418" y="690" font-size="12" fill="#2C2C2A">Пишет account.registration.request, account.service.heartbeat и strategy.recommendation.created (ключ — eventId свечи); читает account.registration.result и CANDLE_TOPIC (market.candle.closed)</text><text x="1761" y="690" font-size="11" fill="#5F5E5A">Kafka, SASL_SSL + SCRAM-SHA-256</text>
 </svg>
