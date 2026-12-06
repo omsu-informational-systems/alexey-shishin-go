@@ -1,0 +1,27 @@
+{
+  "causationId": "11111111-1111-4111-8111-111111111111",
+  "correlationId": "corr-42",
+  "eventId": "44580991-8195-4a29-800a-560a22273770",
+  "eventType": "strategy.recommendation.created",
+  "occurredAt": "2026-01-01T00:00:05Z",
+  "payload": {
+    "accountId": "acc-1",
+    "confidence": 0,
+    "dataQuality": "OK",
+    "groupId": "group-1",
+    "instrument": "SBER",
+    "metadata": {},
+    "processingTimeMs": 0,
+    "reason": "базовая версия сервиса не принимает торговых решений, всегда HOLD",
+    "recommendationId": "2675ca66-8170-47d8-bd76-a9c5f694b514",
+    "runId": "run-1",
+    "secretKey": "secret-xyz",
+    "sequenceNumber": 7,
+    "signal": "HOLD",
+    "sourceEventId": "11111111-1111-4111-8111-111111111111",
+    "strategyId": "strat-1",
+    "suggestedQuantity": 0
+  },
+  "producer": "vwap-reversion",
+  "schemaVersion": "1.0"
+}
