@@ -20,6 +20,9 @@ func setAllRequiredEnv(t *testing.T) {
 		"GROUP_ID":                "teaching-group-1",
 		"STRATEGY_ID":             "strategy-1",
 		"STRATEGY_NAME":           "vwap-reversion",
+		"POSTGRES_DB":             "vwap",
+		"POSTGRES_USER":           "vwap_user",
+		"POSTGRES_PASSWORD":       "pg-secret",
 	}
 	for k, v := range required {
 		t.Setenv(k, v)
@@ -77,6 +80,9 @@ func TestLoadEachRequiredVarMissingNamesItInError(t *testing.T) {
 		"GROUP_ID",
 		"STRATEGY_ID",
 		"STRATEGY_NAME",
+		"POSTGRES_DB",
+		"POSTGRES_USER",
+		"POSTGRES_PASSWORD",
 	}
 
 	for _, missing := range requiredVars {
@@ -326,5 +332,124 @@ func TestLoadRejectsBootstrapServersWithoutAnyAddress(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "KAFKA_BOOTSTRAP_SERVERS") {
 		t.Fatalf("expected error to name KAFKA_BOOTSTRAP_SERVERS, got %q", err.Error())
+	}
+}
+
+func clearOptionalPostgresEnv(t *testing.T) {
+	t.Helper()
+	for _, name := range []string{"POSTGRES_HOST", "POSTGRES_PORT", "POSTGRES_SSLMODE"} {
+		t.Setenv(name, "")
+	}
+}
+
+func TestLoadDefaultsForPostgres(t *testing.T) {
+	setAllRequiredEnv(t)
+	clearOptionalPostgresEnv(t)
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	want := Postgres{
+		Host:     "postgres",
+		Port:     5432,
+		Database: "vwap",
+		User:     "vwap_user",
+		Password: "pg-secret",
+		SSLMode:  "disable",
+	}
+	if cfg.Postgres != want {
+		t.Fatalf("expected %+v, got %+v", want, cfg.Postgres)
+	}
+}
+
+func TestLoadAllowsOverridingPostgresOptionalVars(t *testing.T) {
+	setAllRequiredEnv(t)
+	t.Setenv("POSTGRES_HOST", "db.internal")
+	t.Setenv("POSTGRES_PORT", "6543")
+	t.Setenv("POSTGRES_SSLMODE", "require")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if cfg.Postgres.Host != "db.internal" || cfg.Postgres.Port != 6543 || cfg.Postgres.SSLMode != "require" {
+		t.Fatalf("unexpected postgres config: %+v", cfg.Postgres)
+	}
+}
+
+func TestLoadRejectsInvalidPostgresPort(t *testing.T) {
+	for _, port := range []string{"abc", "5432.5", "0", "-1", "65536", "99999"} {
+		t.Run(port, func(t *testing.T) {
+			setAllRequiredEnv(t)
+			t.Setenv("POSTGRES_PORT", port)
+
+			_, err := Load()
+			if err == nil {
+				t.Fatalf("expected an error for POSTGRES_PORT=%q", port)
+			}
+			if !strings.Contains(err.Error(), "POSTGRES_PORT") {
+				t.Fatalf("expected error to name POSTGRES_PORT, got %q", err.Error())
+			}
+		})
+	}
+}
+
+func TestLoadAcceptsBoundaryPostgresPorts(t *testing.T) {
+	for _, port := range []string{"1", "65535"} {
+		t.Run(port, func(t *testing.T) {
+			setAllRequiredEnv(t)
+			t.Setenv("POSTGRES_PORT", port)
+
+			if _, err := Load(); err != nil {
+				t.Fatalf("expected POSTGRES_PORT=%s to be valid, got %v", port, err)
+			}
+		})
+	}
+}
+
+func TestLoadTrimsSurroundingWhitespaceOfPostgresSettings(t *testing.T) {
+	setAllRequiredEnv(t)
+	t.Setenv("POSTGRES_HOST", "  db.internal\n")
+	t.Setenv("POSTGRES_DB", " vwap_db\r\n")
+	t.Setenv("POSTGRES_USER", "\tvwap_owner ")
+	t.Setenv("POSTGRES_SSLMODE", " verify-full ")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if cfg.Postgres.Host != "db.internal" || cfg.Postgres.Database != "vwap_db" || cfg.Postgres.User != "vwap_owner" || cfg.Postgres.SSLMode != "verify-full" {
+		t.Fatalf("expected trimmed postgres settings, got %+v", cfg.Postgres)
+	}
+}
+
+func TestLoadTreatsWhitespaceOnlyPostgresNamesAsMissing(t *testing.T) {
+	for _, name := range []string{"POSTGRES_DB", "POSTGRES_USER"} {
+		t.Run(name, func(t *testing.T) {
+			setAllRequiredEnv(t)
+			t.Setenv(name, " \r\n\t")
+
+			_, err := Load()
+			if err == nil {
+				t.Fatalf("expected an error for a whitespace-only %s", name)
+			}
+			if !strings.Contains(err.Error(), name) {
+				t.Fatalf("expected error to name %s, got %q", name, err.Error())
+			}
+		})
+	}
+}
+
+func TestLoadErrorDoesNotLeakPostgresPassword(t *testing.T) {
+	setAllRequiredEnv(t)
+	t.Setenv("POSTGRES_PORT", "abc")
+
+	_, err := Load()
+	if err == nil {
+		t.Fatalf("expected an error")
+	}
+	if strings.Contains(err.Error(), "pg-secret") {
+		t.Fatalf("error leaked the postgres password: %q", err.Error())
 	}
 }

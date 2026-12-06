@@ -34,7 +34,17 @@ type Config struct {
 	StrategyName     string
 	Description      string
 
-	VWAP VWAP
+	VWAP     VWAP
+	Postgres Postgres
+}
+
+type Postgres struct {
+	Host     string
+	Port     int
+	Database string
+	User     string
+	Password string
+	SSLMode  string
 }
 
 type VWAP struct {
@@ -64,6 +74,12 @@ const (
 	defaultVWAPExitDeviation  = 0.0005
 	defaultVWAPEntryLots      = 1
 	defaultVWAPAllowShort     = true
+
+	defaultPostgresHost    = "postgres"
+	defaultPostgresPort    = 5432
+	defaultPostgresSSLMode = "disable"
+
+	maxPort = 65535
 )
 
 func Load() (Config, error) {
@@ -149,7 +165,36 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 
+	if cfg.Postgres, err = loadPostgres(); err != nil {
+		return Config{}, err
+	}
+
 	return cfg, nil
+}
+
+func loadPostgres() (Postgres, error) {
+	var pg Postgres
+	var err error
+
+	pg.Host = trimmedEnvOr("POSTGRES_HOST", defaultPostgresHost)
+	if pg.Port, err = parseIntEnv("POSTGRES_PORT", defaultPostgresPort); err != nil {
+		return Postgres{}, err
+	}
+	if pg.Port < 1 || pg.Port > maxPort {
+		return Postgres{}, fmt.Errorf("config: environment variable POSTGRES_PORT must be between 1 and %d, got %d", maxPort, pg.Port)
+	}
+	if pg.Database, err = requireTrimmedEnv("POSTGRES_DB"); err != nil {
+		return Postgres{}, err
+	}
+	if pg.User, err = requireTrimmedEnv("POSTGRES_USER"); err != nil {
+		return Postgres{}, err
+	}
+	if pg.Password, err = requireEnv("POSTGRES_PASSWORD"); err != nil {
+		return Postgres{}, err
+	}
+	pg.SSLMode = trimmedEnvOr("POSTGRES_SSLMODE", defaultPostgresSSLMode)
+
+	return pg, nil
 }
 
 func requireEnv(name string) (string, error) {
@@ -217,6 +262,13 @@ func parseBoolEnv(name string, fallback bool) (bool, error) {
 		return false, fmt.Errorf("config: environment variable %s must be a valid boolean: %w", name, err)
 	}
 	return b, nil
+}
+
+func trimmedEnvOr(name, fallback string) string {
+	if v := strings.TrimSpace(os.Getenv(name)); v != "" {
+		return v
+	}
+	return fallback
 }
 
 func getEnv(key, fallback string) string {
