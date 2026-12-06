@@ -1,6 +1,6 @@
 # Проектный документ: vwap-reversion
 
-**Последняя ревизия:** 2026-12-06 (Задание 4: стратегия возврата к VWAP в памяти)
+**Последняя ревизия:** 2026-12-06 (Задание 5: PostgreSQL и восстановление состояния)
 
 ## Замысел
 
@@ -24,6 +24,11 @@
 стратегия возврата к VWAP (`internal/strategy/vwap`): окно свечей в памяти на
 каждую пару `runId` + тикер, прогрев, сигналы `BUY`/`SELL`/`HOLD` с `confidence`,
 `reason` и `metadata`, закрытие внутридневной позиции правилом стратегии.
+- В рамках Задания 5 (`semester-1-persistence`) состояние вынесено в PostgreSQL:
+схема создаётся миграциями при старте, свеча, рекомендация и состояние серии
+записываются в одной транзакции до публикации, повторная доставка свечи
+дедуплицируется по `eventId`, а после перезапуска окно, позиция и последний
+`sequenceNumber` восстанавливаются до регистрации (раздел «Хранилище состояния»).
 
 ## Стратегия
 
@@ -115,9 +120,10 @@ VWAP), `tradingDate`, `sessionPhase`, `candleTime`, `position` и `positionAfter
 платформа пропускает закрывающую операцию (глава `recommendation-event`).
 
 **Устаревшие свечи.** `FreshnessGuard` не публикует рекомендацию на свечу старше
-порога возраста, но передаёт её в `Reversion.Observe`: окно и VWAP обновляются по
-каждой корректной свече, позиция и решения не затрагиваются. Иначе при отставании
-группы окно получало бы дыры, а результат зависел бы от часов хоста.
+порога возраста, но передаёт её в `ledger.StaleRecorder`: тот вызывает
+`Reversion.Observe` и записывает свечу (`OBSERVED`) вместе с состоянием серии. Окно и
+VWAP обновляются по каждой корректной свече, позиция и решения не затрагиваются. Иначе
+при отставании группы окно получало бы дыры, а результат зависел бы от часов хоста.
 
 **Контракт решения.** `strategy.ContractGuard` проверяет решение стратегии до сборки
 рекомендации: допустимый `signal`, конечный `confidence` в диапазоне от 0 до 1,
@@ -126,10 +132,70 @@ VWAP), `tradingDate`, `sessionPhase`, `candleTime`, `position` и `positionAfter
 `targetPosition = 0` и не для `HOLD`; panic внутри стратегии перехватывается. Негодное
 решение заменяется на `HOLD` с `DEGRADED` и записью в журнал.
 
-**Ограничения.** Окно и позиция живут в памяти процесса и теряются при перезапуске
-(персистентность — следующие задания); открытая на платформе позиция после
-перезапуска стратегией не закрывается. Стоп-лосса, тейк-профита и размера позиции по
-риск-бюджету нет: в трендовый день убыток растёт до закрытия дня.
+**Состояние переживает перезапуск.** После каждой обработанной свечи состояние её
+серии (`runId` + тикер) пишется в таблицу `strategy_state`, а при старте загружается
+обратно до регистрации: окно (бары с `candleTime`, типичной ценой, `close` и `volume`),
+`tradingDate`, `lastCandleTime`, позиция, `positionDate` и `memo` — решение по последней
+свече, из-за которого повтор той же свечи возвращает прежнее решение. Формат версионный
+(сейчас 1): запись другой стратегии, неизвестной версии или не разбирающаяся пропускается
+с предупреждением, и серия начинается заново. Параметры `VWAP_*` берутся из окружения;
+сохранённые нужны только для предупреждения при расхождении, а меньший `VWAP_WINDOW`
+усекает окно. Что именно лежит в БД и как идёт обработка — в разделе
+[«Хранилище состояния»](#хранилище-состояния).
+
+**Ограничения.** После сброса состояния открытая на платформе позиция стратегией не
+закрывается (R-15). Стоп-лосса, тейк-профита и размера позиции по риск-бюджету нет: в
+трендовый день убыток растёт до закрытия дня.
+
+## Хранилище состояния
+
+Состояние сервиса хранит PostgreSQL 17. Схему создают четыре миграции в
+`internal/postgres/migrations/` (пары `up`/`down`, встроены в бинарь): `000001` —
+`candles`, `000002` — `recommendations`, `000003` — `strategy_state`, `000004` — индекс
+`candles (processed_at desc)`. Служебную таблицу `schema_migrations` (`version`, `dirty`)
+ведёт `golang-migrate`.
+
+| Таблица | Ключ | Что хранит | Ограничения |
+|---|---|---|---|
+| `candles` | `source_event_id` (`eventId` свечи) | факт обработки свечи: `correlation_id`, `occurred_at`, `run_id`, `ticker`, `sequence_number`, `candle_time`, `trading_date`, `session_phase`, `payload` (jsonb), `disposition`, `processed_at` | `disposition` — `DECIDED` или `OBSERVED`; индексы по `(run_id, ticker, candle_time)` и по `processed_at` (по убыванию) |
+| `recommendations` | `recommendation_id` | `event_id`, `source_event_id`, `run_id`, `ticker`, `sequence_number`, `signal`, `confidence`, `suggested_quantity`, `data_quality`, `reason`, `envelope` (jsonb, конверт без `secretKey`), `created_at`, `published_at` (`NULL` — не опубликована) | `event_id` и `source_event_id` уникальны; `source_event_id` — внешний ключ на `candles`; `signal` — `BUY`, `SELL` или `HOLD` |
+| `strategy_state` | `(run_id, ticker)` | `strategy`, `state` (jsonb), `last_sequence_number`, `last_source_event_id`, `updated_at` | `last_source_event_id` — внешний ключ на `candles` |
+| `schema_migrations` | — | версия схемы и признак `dirty` | создаёт и ведёт `golang-migrate` |
+
+Ограничения на `(run_id, ticker, sequence_number)` нет: повторный прогон того же `runId`
+допустим (R-16). Цены свечи остаются внутри `payload`. `secretKey`, счётчики
+`processedCandles` и `publishedRecommendations` в БД не хранятся.
+
+**Порядок обработки свечи.** Цепочка обработчиков: `Stats`, затем
+`ledger.RetryingHandler` над `strategy.FreshnessGuard`, затем `LogHandler`. Для свежей
+свечи `strategy.Handler` с `ledger.Journal` идёт по шагам `Prior → Decide → Record(tx) →
+Produce → MarkPublished`:
+
+| Шаг | Что делает | Если не удалось |
+|---|---|---|
+| `Prior` | ищет `eventId` свечи в `candles`: не найден — продолжает; `OBSERVED` или опубликованная рекомендация — пропуск с записью «candle already processed»; неопубликованная — публикует сохранённый конверт (те же `eventId` и `recommendationId`, `secretKey` из регистрации) и переходит к `MarkPublished` | ошибка возвращается обработчику |
+| `Decide` | стратегия считает решение (через `ContractGuard`), собирается конверт рекомендации | — |
+| `Record` | одна транзакция: строка `candles` (`DECIDED`), строка `recommendations` (`published_at IS NULL`, конверт без `secretKey`), upsert `strategy_state` | `Produce` не вызывается; серия забывается и перед следующей свечой этой серии загружается из БД |
+| `Produce` | публикует рекомендацию в `strategy.recommendation.created` | рекомендация остаётся неопубликованной (R-23) |
+| `MarkPublished` | выставляет `published_at` | предупреждение, обработка успешна (R-24) |
+
+Шаги `Record`, `Produce` и `MarkPublished` идут под контекстом, который SIGTERM не
+отменяет, с таймаутом 8 с. Устаревшая свеча идёт другим путём: `StaleRecorder` ищет
+`eventId` (найден — пропуск), вызывает `Observe` и в одной транзакции пишет `candles`
+(`OBSERVED`) и `strategy_state`; неопубликованная рекомендация на устаревшей свече не
+переотправляется (R-23). Временная ошибка БД на любом шаге повторяет ту же свечу
+(`RetryingHandler`, пауза от 0,2 до 5 с), позиция чтения до успеха не фиксируется.
+
+**Старт.** HTTP-сервер поднимается первым, чтобы `GET /health` отвечал, пока идёт
+подготовка. Затем: ожидание БД (проверка с паузой от 0,5 до 5 с, `postgres` в `/health` —
+`DOWN`), миграции, `ledger.Restorer` загружает все строки `strategy_state` и последний
+`sequenceNumber` (запись «strategy state restored»), и только после этого запускается
+регистрация, heartbeat и чтение свечей. Неверный пароль или отсутствие базы, ошибка
+миграции завершают сервис сразу. Порядок остановки: HTTP-сервер, фоновые задачи (до 10 с),
+читатели Kafka, producer, пул БД; в compose `stop_grace_period: 30s`.
+
+Сброс состояния описан в [requirements.md](requirements.md#сброс-состояния).
+
 
 ## Проблема, цели, задачи
 
@@ -155,6 +221,8 @@ VWAP), `tradingDate`, `sessionPhase`, `candleTime`, `position` и `positionAfter
 - Реализовать выбранный торговый алгоритм (возврат к VWAP): окно свечей в памяти
 на каждую пару `runId` + тикер, сигналы `BUY`/`SELL`/`HOLD` с объяснимыми
 `confidence`, `reason` и `metadata`, закрытие внутридневной позиции (Задание 4).
+- Сохранить состояние в PostgreSQL и после перезапуска продолжить работу с того же
+места, не обрабатывая свечу дважды (Задание 5).
 
 **Задачи.**
 
@@ -200,6 +268,10 @@ Kafka-подключение, регистрацию, приём свечей, �
 (Задание 4).
 - Покрыть сигналы `BUY`, `SELL`, `HOLD`, прогрев и ветви закрытия дня модульными
 тестами (Задание 4).
+- Поднять PostgreSQL в `docker-compose.yaml`, описать схему версионируемыми миграциями,
+записывать свечу, рекомендацию и состояние серии в одной транзакции до публикации,
+дедуплицировать повторную доставку по `eventId` и восстанавливать состояние при
+старте до регистрации (Задание 5).
 
 **Ожидаемый результат.** В Git-репозитории лежат этот проектный документ,
 исходный код сервиса, `Dockerfile` и `README.md` с командами сборки и
@@ -222,9 +294,9 @@ Kafka-подсистем. Сервис регистрируется на пла�
 
 - HTTP-сервер и слой конфигурации (`internal/httpserver`, `internal/config`).
 - Подсистема проверки состояния (`internal/health`) и её расширяемый интерфейс
-`Checker`, теперь используемый четырьмя реализациями: `registration`
-(`internal/registration`) и `kafka-producer`/`registration-reader`/
-`candle-reader` (`internal/broker`).
+`Checker`, теперь используемый пятью реализациями: `registration`
+(`internal/registration`), `kafka-producer`/`registration-reader`/
+`candle-reader` (`internal/broker`) и `postgres` (`internal/postgres`).
 - Kafka-клиент (`internal/broker`): SASL_SSL/SCRAM-SHA-256,
 producer/consumer с ручным commit, собственный тип `broker.Message` (kafka-go
 не протекает в доменные пакеты); retry+backoff на транзиентных ошибках
@@ -237,8 +309,9 @@ producer/consumer с ручным commit, собственный тип `broker.
 - Приём рыночных свечей `market.candle.closed` (`internal/candles`): цикл
 чтения проверяет обёртку и обязательные поля свечи (некорректное сообщение
 пропускается с предупреждением и commit), затем вызывает цепочку
-`candles.Handler` (`Stats` — счётчики, `strategy.FreshnessGuard` над
-`strategy.Handler` — рекомендация, `LogHandler` — структурный лог); commit —
+`candles.Handler` (`Stats` — счётчики, `ledger.RetryingHandler` — повтор той же свечи
+при временной ошибке БД, `strategy.FreshnessGuard` над `strategy.Handler` —
+рекомендация, `LogHandler` — структурный лог); commit —
 после успеха всех обработчиков, в том числе после пропуска устаревшей свечи.
 Новые обработчики подключаются без правки потребителя.
 - Рекомендация (`internal/strategy`): интерфейс `Strategy`, объявленный
@@ -253,27 +326,36 @@ producer/consumer с ручным commit, собственный тип `broker.
 доходит до `Handler`, сервис пишет предупреждение «stale candle, recommendation
 skipped» с `candleAgeMs` и `maxCandleAgeMs`, а позиция чтения фиксируется.
 Счётчик `publishedRecommendations` в heartbeat считает только реально
-опубликованные рекомендации.
+опубликованные рекомендации. Необязательный `Journal` (в сборке — `ledger.Journal`)
+добавляет проверку дубля до стратегии и запись до публикации (раздел «Хранилище
+состояния»); без него поведение прежнее.
 - Стратегия возврата к VWAP (`internal/strategy/vwap`): тип `Reversion`
 реализует `strategy.Strategy`; решение проверяет `strategy.ContractGuard`; в
 `cmd/service` вместо `HoldStrategy` подставляется `Reversion` в обёртке
-`ContractGuard`, а тот же `Reversion` подключён к `FreshnessGuard.OnStale`.
-Подробности — в разделе «Стратегия».
+`ContractGuard`, а в `FreshnessGuard.OnStale` стоит `ledger.StaleRecorder` над тем же
+`Reversion`. `Reversion` отдаёт и принимает состояние серии (`Snapshot`, `Restore`,
+`Forget`). Подробности — в разделе «Стратегия».
+- Хранилище (`internal/postgres`): пул `pgx`, ожидание готовности БД, встроенные
+миграции `golang-migrate`, `Store` с транзакциями и классификацией временных ошибок,
+компонент `postgres` в `/health`.
+- Журнал обработки и восстановление (`internal/ledger`): `Journal`, `StaleRecorder`,
+`SeriesSync`, `Restorer`, `RetryingHandler`; типы порта и узкие интерфейсы хранилища
+объявлены здесь, `internal/postgres` их реализует.
 - Сценарий запуска (`internal/app`): регистрация, затем heartbeat и приём
-свечей только после `REGISTERED`; при `REJECTED` ничего не стартует.
+свечей только после `REGISTERED`; при `REJECTED` ничего не стартует. Регистрации
+предшествуют ожидание БД, миграции и восстановление состояния (`cmd/service`).
 - Процесс сборки, контейнеризация, конфигурация через переменные окружения.
 
 **Не входит в сервис (сейчас):**
 
-- Сохранение состояния стратегии (окно, позиция): оно в памяти процесса и теряется
-при перезапуске — Задание 5.
+- Фоновая досылка неопубликованных рекомендаций (outbox-relay), очистка таблиц,
+вытеснение серий, бэкапы БД (R-22, R-23, R-27).
 - Стоп-лосс, тейк-профит, размер позиции по риск-бюджету, подбор параметров
 бэктестом.
-- Чтение `strategy.recommendation.result` и сверка позиции с портфелем, дедупликация
-и буферизация входящих свечей: опоздавшая или повторная свеча получает `HOLD` с
-`DEGRADED`, но не ждёт предыдущих.
-- Подключение реальной БД — `components` в ответе `/health` всё ещё не
-включает БД-чекер.
+- Чтение `strategy.recommendation.result` и сверка позиции с портфелем, буферизация
+входящих свечей и дедупликация по `candleTime`: опоздавшая свеча или повтор `candleTime`
+под новым `eventId` получает `HOLD` с `DEGRADED`, но не ждёт предыдущих. По `eventId`
+свечи дедупликация есть.
 - Любой auth-middleware — в проекте его пока нет; правило на будущее:
 `/health` обязан оставаться исключённым из авторизации (зафиксировано в
 `internal/httpserver/server.go`, функция
@@ -281,7 +363,7 @@ skipped» с `candleAgeMs` и `maxCandleAgeMs`, а позиция чтения �
 - Пользовательский интерфейс.
 
 **Что контролирует сервис:** собственный процесс, HTTP-порт, формат ответа
-`/health`, конфигурацию через env. Не контролирует: учётные данные платформы
+`/health`, конфигурацию через env, схему своей БД (миграции). Не контролирует: учётные данные платформы
 `omsu.7bits.it`, расписание и состав учебных заданий.
 
 **Внешние системы (на уровне проекта):**
@@ -293,6 +375,9 @@ skipped» с `candleAgeMs` и `maxCandleAgeMs`, а позиция чтения �
 (SASL_SSL/SCRAM-SHA-256: `account.registration.*`,
 `account.service.heartbeat`, `market.candle.closed`,
 `strategy.recommendation.*`).
+- PostgreSQL — собственное хранилище сервиса: поднимается рядом в compose, схемой
+  владеет сервис (миграции), поэтому в этот список не входит; обмен с ним описан в
+  таблице ниже.
 
 ## Внешние системы: входы/выходы (детально)
 
@@ -304,7 +389,8 @@ skipped» с `candleAgeMs` и `maxCandleAgeMs`, а позиция чтения �
 | `omsu.7bits.it` (регистрация)                           | выход → вход         | Kafka `account.registration.request` → `account.registration.result` | `secretKey, accountId, accountName, groupId, strategyId, strategyName, serviceName, description?` → `status (REGISTERED/REJECTED), reason`                                              | SASL\_SSL/SCRAM-SHA-256           | реализовано                                           |
 | `omsu.7bits.it` (heartbeat)                             | выход                | Kafka `account.service.heartbeat`, \~5 с                             | `secretKey, accountId, groupId, strategyId, serviceName, instanceId, status, startedAt, sentAt, processedCandles, publishedRecommendations, lastProcessedSequenceNumber, metadata`      | SASL\_SSL/SCRAM-SHA-256           | реализовано                                           |
 | `omsu.7bits.it` (свечи)                                 | вход                 | Kafka `market.candle.closed`                                         | `runId, groupId, instrument{ticker, figi, currency, lotSize}, timeframe, sequenceNumber, candleTime, tradingDate, sessionPhase, open/high/low/close (decimal-строки), volume, isWarmup` | SASL\_SSL/SCRAM-SHA-256           | реализовано (проверка полей, приём и структурный лог) |
-| `omsu.7bits.it` (рекомендации)                          | выход                | Kafka `strategy.recommendation.created`                              | `recommendationId, sourceEventId, runId, sequenceNumber, instrument, secretKey, strategyId, accountId, groupId, signal, confidence, suggestedQuantity, dataQuality, reason, processingTimeMs, metadata` | SASL\_SSL/SCRAM-SHA-256           | реализовано (Задания 3 и 4): одна рекомендация (`BUY`/`SELL`/`HOLD`) на свечу не старше порога возраста; устаревшие свечи без публикации, но они обновляют окно стратегии |
+| `omsu.7bits.it` (рекомендации)                          | выход                | Kafka `strategy.recommendation.created`                              | `recommendationId, sourceEventId, runId, sequenceNumber, instrument, secretKey, strategyId, accountId, groupId, signal, confidence, suggestedQuantity, dataQuality, reason, processingTimeMs, metadata` | SASL\_SSL/SCRAM-SHA-256           | реализовано (Задания 3 и 4): одна рекомендация (`BUY`/`SELL`/`HOLD`) на свечу не старше порога возраста; устаревшие свечи без публикации, но они обновляют окно стратегии; с Задания 5 рекомендация сначала записывается в БД (раздел «Хранилище состояния») |
+| PostgreSQL (`postgres:17-alpine`)                       | выход и вход         | SQL/TCP (`pgx` v5)                                                   | запись: свеча (`payload`), рекомендация (`envelope` без `secretKey`), состояние серии; чтение: поиск свечи по `eventId`, состояния серий и последний `sequence_number` при старте; `Ping` для `/health` | `POSTGRES_USER`/`POSTGRES_PASSWORD` из окружения | реализовано (Задание 5) |
 
 
 Контракт событий Kafka задокументирован в `internal/events` (обёртка
@@ -316,17 +402,20 @@ skipped» с `candleAgeMs` и `maxCandleAgeMs`, а позиция чтения �
 | Компонент                                              | Назначение                                   | Зона ответственности                                                                                                   | Статус                                                                                                 |
 | ------------------------------------------------------ | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | HTTP-сервер (`internal/httpserver`)                    | Приём HTTP-запросов, роутинг, таймауты       | Регистрация маршрутов, graceful shutdown                                                                               | реализован                                                                                             |
-| Health-подсистема (`internal/health`)                  | Агрегация статуса сервиса и его зависимостей | Интерфейс `Checker`, правило агрегации статуса                                                                         | реализован, 4 checker'а (`registration`, `kafka-producer`, `registration-reader`, `candle-reader`) |
-| Конфигурация (`internal/config`)                       | Чтение параметров среды                      | `PORT`, `SERVICE_NAME`, `SERVICE_VERSION`, Kafka- и account-переменные, `TOPIC_RECOMMENDATION_CREATED`, `RECOMMENDATION_MAX_CANDLE_AGE`, `VWAP_*` | реализован, `Load() (Config, error)` без `os.Exit` внутри                                              |
+| Health-подсистема (`internal/health`)                  | Агрегация статуса сервиса и его зависимостей | Интерфейс `Checker`, правило агрегации статуса                                                                         | реализован, 5 checker'ов (`registration`, `kafka-producer`, `registration-reader`, `candle-reader`, `postgres`) |
+| Конфигурация (`internal/config`)                       | Чтение параметров среды                      | `PORT`, `SERVICE_NAME`, `SERVICE_VERSION`, Kafka- и account-переменные, `TOPIC_RECOMMENDATION_CREATED`, `RECOMMENDATION_MAX_CANDLE_AGE`, `VWAP_*`, `POSTGRES_*` | реализован, `Load() (Config, error)` без `os.Exit` внутри                                              |
 | Event Envelope / Models (`internal/events`)            | Общий конверт события и 4 payload-модели     | UUIDv4 на `crypto/rand`, decimal-поля свечи как строки                                                                 | реализован                                                                                             |
 | Kafka Connector (`internal/broker`)                    | Транспорт к `omsu.7bits.it:9094`             | `kafka.Dialer`/`kafka.Transport` с SASL SCRAM-SHA-256, producer/consumer с ручным commit, retry+backoff, health-чекеры | реализован (`github.com/segmentio/kafka-go`, без cgo)                                                  |
 | Registration (`internal/registration`)                 | Регистрация сервиса                          | Flow читателя→publish→матчинг ответа, повтор запроса                                                                   | реализован                                                                                             |
 | Heartbeat (`internal/heartbeat`)                       | Периодический heartbeat                      | Тикер \~5 с, счётчики через узкие интерфейсы, `metadata`                                                               | реализован                                                                                             |
-| Candle Consumer (`internal/candles`)                   | Приём `market.candle.closed`                 | Проверка обёртки и полей свечи, цикл чтения + цепочка `Handler` (`Stats`, `strategy.FreshnessGuard`, `LogHandler`), commit после всех обработчиков | реализован                                                                                             |
+| Candle Consumer (`internal/candles`)                   | Приём `market.candle.closed`                 | Проверка обёртки и полей свечи, цикл чтения + цепочка `Handler` (`Stats`, `ledger.RetryingHandler` над `strategy.FreshnessGuard`, `LogHandler`), commit после всех обработчиков | реализован                                                                                             |
 | Application (`internal/app`)                           | Сценарий запуска                             | Регистрация → запуск heartbeat и свечей только после `REGISTERED`                                                       | реализован                                                                                             |
-| Strategy Handler (`internal/strategy`)                 | Рекомендация на каждую корректную свечу не старше порога | `Strategy` + `HoldStrategy`, детерминированные `eventId`/`recommendationId`, синхронная публикация через producer, `FreshnessGuard` пропускает устаревшие свечи | реализован (Задание 3); стратегию подставляет `cmd/service` (Задание 4)                                                                  |
-| Strategy Engine (VWAP, `internal/strategy/vwap`)       | Расчёт VWAP, сигналы `BUY`/`SELL`/`HOLD`, закрытие дня | Окно по `runId` + тикер и торговой дате, прогрев, позиция-намерение, `confidence`/`reason`/`metadata`; `strategy.ContractGuard` проверяет решение; `FreshnessGuard.OnStale` подаёт устаревшие свечи в окно | реализован (Задание 4) |
-| БД                                                     | Хранение состояния стратегии/истории         | —                                                                                                                      | **предусмотрено, не реализовано** в этой итерации                                                      |
+| Strategy Handler (`internal/strategy`)                 | Рекомендация на каждую корректную свечу не старше порога | `Strategy` + `HoldStrategy`, детерминированные `eventId`/`recommendationId`, синхронная публикация через producer, `FreshnessGuard` пропускает устаревшие свечи; необязательный `Journal` — проверка дубля и запись до публикации | реализован (Задание 3); стратегию подставляет `cmd/service` (Задание 4), `Journal` — Задание 5                                                                  |
+| Strategy Engine (VWAP, `internal/strategy/vwap`)       | Расчёт VWAP, сигналы `BUY`/`SELL`/`HOLD`, закрытие дня | Окно по `runId` + тикер и торговой дате, прогрев, позиция-намерение, `confidence`/`reason`/`metadata`; `strategy.ContractGuard` проверяет решение; `FreshnessGuard.OnStale` (`ledger.StaleRecorder`) подаёт устаревшие свечи в окно; `Snapshot`/`Restore`/`Forget` состояния серии | реализован (Задание 4) |
+| Postgres (`internal/postgres`)                         | Хранение свечей, рекомендаций и состояния серий | Пул `pgx` (`pgxpool`), ожидание БД с backoff, встроенные миграции `golang-migrate`, `Store` (транзакции, классификация временных ошибок), компонент `postgres` в `/health`; пароль не попадает в журнал | реализован (Задание 5) |
+| Ledger (`internal/ledger`)                             | Журнал обработки свечи и восстановление      | `Journal` (`Prior`/`Record`/`MarkPublished` для `strategy.Handler`), `StaleRecorder`, `SeriesSync` (повторная загрузка серии после сбоя записи), `Restorer` (старт), `RetryingHandler` (повтор при временной ошибке БД); store-интерфейсы объявлены здесь, `internal/postgres` их реализует | реализован (Задание 5) |
+| Старт хранилища (`internal/startup`)                   | Шаги старта до регистрации без `os.Exit`: ожидание БД, миграции, восстановление состояния | `AwaitDatabase`, `ApplyMigrations`, `RestoreState`; `Retrier` повторяет шаг с паузами, пока ошибка временная (`ledger.ErrUnavailable`); постоянная ошибка возвращается как `Failure`, отмена контекста — не `Failure`; решение о `fatal` принимает `cmd/service` | реализован (Задание 5) |
+| Сборка (`cmd/service`)                                 | Точка входа; единственное место, где собираются конкретные реализации | Чтение конфигурации, открытие БД, порядок «ожидание БД → миграции → восстановление → регистрация» (шаги — `internal/startup`, `fatal` на `Failure`), сборка цепочки обработчиков, остановка: читатели, producer, пул БД. Тестовых файлов в `cmd/service` нет | реализован |
 
 
 ## Схемы
@@ -340,8 +429,10 @@ skipped» с `candleAgeMs` и `maxCandleAgeMs`, а позиция чтения �
 ![C4-диаграмма контекста: vwap-reversion, куратор, студент-оператор и платформа omsu.7bits.it](diagrams/c4-context.svg)
 
 Компоненты сервиса: `main` собирает зависимости (в том числе `vwap.Reversion` из
-параметров `VWAP_*` в `config`), `app` запускает регистрацию, а после `REGISTERED` —
-heartbeat и приём свечей; `candles` передаёт корректную свечу в `internal/strategy`.
+параметров `VWAP_*` в `config`), перед регистрацией ждёт БД, применяет миграции и
+восстанавливает состояние через `ledger`; `app` запускает регистрацию, а после
+`REGISTERED` — heartbeat и приём свечей; `candles` передаёт корректную свечу в
+`ledger.RetryingHandler`, а тот — в `internal/strategy`.
 Внутри него `FreshnessGuard` проверяет возраст свечи, `Handler` формирует
 рекомендацию, а `ContractGuard` проверяет решение стратегии: отдельного блока на
 схеме у них нет. Решение по свече считает `internal/strategy/vwap` (Strategy Engine
@@ -349,10 +440,12 @@ heartbeat и приём свечей; `candles` передаёт коррект�
 устаревшей свечи `FreshnessGuard` только обновляет его окно (`Observe`), рекомендацию
 не публикует. Весь обмен с Kafka идёт через `internal/broker`:
 
-![C4-диаграмма компонентов vwap-reversion: пакеты internal и их вызовы до Kafka платформы](diagrams/c4-component-service.svg)
+![C4-диаграмма компонентов vwap-reversion: пакеты internal, их вызовы до Kafka платформы и до PostgreSQL](diagrams/c4-component-service.svg)
 
-БД на схемах нет — она не реализована (см. «Компоненты»). Окно и позиция
-стратегии живут в памяти процесса.
+`ledger` (журнал, восстановление, повтор) и `postgres` (хранилище и миграции) показаны
+отдельными блоками, PostgreSQL 17 — хранилищем под ними; таблицы БД и топики Kafka
+перечислены в таблице связей под схемой, а состав таблиц — в разделе «Хранилище
+состояния».
 
 Источник правды — JSON-модели `docs/diagrams/c4-context.json` и
 `docs/diagrams/c4-component-service.json`. `.svg` рендерится из модели навыком
@@ -385,13 +478,15 @@ python3 <docs-c4>/scripts/render.py docs/diagrams/c4-component-service.json
 | Инструмент                                  | Выбор                                                      | Почему этот, а не альтернатива                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | ------------------------------------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Git-хостинг                                 | GitHub                                                     | Бесплатный, привычный, интеграция с GitHub Actions без доп. настройки инфраструктуры.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| Язык и каркас                               | Go + `net/http` (stdlib)                                   | Для одного эндпоинта `/health` и будущего небольшого числа маршрутов полноценный фреймворк (`chi`, `gin`) — лишняя зависимость и лишний слой абстракции; stdlib `net/http` даёт таймауты, `ServeMux` и `Server.Shutdown` без внешних пакетов, что держит число зависимостей минимальным (единственный сторонний пакет — Kafka-клиент, см. строку «Брокер сообщений») и снижает поверхность атаки.                                                                                                                                                                                                                                                                                                                                                                       |
-| Контейнеризация                             | Docker (multi-stage: `golang:1.26-alpine` → `alpine:3.20`) | Multi-stage убирает тулчейн из финального образа; `alpine`, а не `scratch`, выбран ради CA-сертификатов — в Задании 2 они действительно нужны TLS-подключению к Kafka (SASL\_SSL), что подтверждает решение Задания 1.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| Тестирование                                | `go test` (stdlib) + `net/http/httptest`                   | Встроено в Go, не требует отдельного test-runner'а; `httptest` достаточен для проверки HTTP-хендлеров без поднятия реального сокета. Kafka-зависимый код (`internal/broker`, `internal/registration`, `internal/candles`) тестируется через DI-интерфейсы (fake Producer/Consumer), без сети.                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Язык и каркас                               | Go + `net/http` (stdlib)                                   | Для одного эндпоинта `/health` и будущего небольшого числа маршрутов полноценный фреймворк (`chi`, `gin`) — лишняя зависимость и лишний слой абстракции; stdlib `net/http` даёт таймауты, `ServeMux` и `Server.Shutdown` без внешних пакетов, что держит число зависимостей минимальным (прямых сторонних зависимостей три: Kafka-клиент, драйвер PostgreSQL и инструмент миграций, см. строки «Брокер сообщений», «БД» и «Миграции») и снижает поверхность атаки.                                                                                                                                                                                                                                                                                                                                                                       |
+| Контейнеризация                             | Docker (multi-stage: `golang:1.26-alpine` → `alpine:3.20`) | Multi-stage убирает тулчейн из финального образа; `alpine`, а не `scratch`, выбран ради CA-сертификатов — в Задании 2 они действительно нужны TLS-подключению к Kafka (SASL\_SSL), что подтверждает решение Задания 1. `docker compose` поднимает `service` и `postgres` и ждёт готовности БД (`depends_on` с `service_healthy`). |
+| Тестирование                                | `go test` (stdlib) + `net/http/httptest`                   | Встроено в Go, не требует отдельного test-runner'а; `httptest` достаточен для проверки HTTP-хендлеров без поднятия реального сокета. Kafka-зависимый код (`internal/broker`, `internal/registration`, `internal/candles`) тестируется через DI-интерфейсы (fake Producer/Consumer), без сети. Код с БД проверяется интеграционными тестами на реальном PostgreSQL: DSN берётся из `POSTGRES_TEST_DSN` (пусто — тест пропускается), на каждый тест создаётся временная база, схема поднимается теми же миграциями. `testcontainers-go` не подключён: временный контейнер `postgres:17-alpine` поднимается вручную. |
 | CI (план, не настроено)                     | GitHub Actions                                             | Нативная интеграция с GitHub-хостингом репозитория; конкретный workflow-файл — вне объёма Задания 1 и Задания 2.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Трекер задач                                | GitHub Issues                                              | Привязан к тому же репозиторию, не требует отдельного сервиса для одного разработчика. Решение принято и реализовано в Задании 2: 5 issues на `omsu-informational-systems/alexey-shishin-go` (Kafka-подключение, регистрация, приём свечи, публикация `HOLD`, реализация стратегии), ссылка — в README. В Задании 3 требования привязаны к этим задачам, их состояние — в [requirements.md](requirements.md).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | Документация                                | Markdown в репозитории (`docs/`, `README.md`)              | Версионируется вместе с кодом, не требует отдельного вики-движка.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| БД (пока не выбрана)                        | Решение отложено                                           | `components` в `/health` пока не включает БД-чекер; выбор (Postgres/SQLite/иное) привязан к задаче хранения состояния стратегии в будущем задании, делать его раньше рано.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| БД | PostgreSQL 17 (`postgres:17-alpine`); драйвер и пул — `github.com/jackc/pgx/v5` v5.13.0 (`pgxpool`) | СУБД задана Заданием 5 («PostgreSQL и восстановление состояния»). Версия образа закреплена на `17`: образ PostgreSQL 18 и новее хранит данные в `/var/lib/postgresql`, а том в `docker-compose.yaml` смонтирован в `/var/lib/postgresql/data`. `alpine` — как у остальных образов проекта. `pgx` v5 — чистый Go, собирается при `CGO_ENABLED=0` из `Dockerfile`; он даёт пул и типы ошибок `pgconn` (SQLSTATE, `ConnectError`), по которым `internal/postgres` отличает временную ошибку от постоянной (FR-33, FR-34). |
+| Миграции | `github.com/golang-migrate/migrate/v4` v4.20.1 (`source/iofs`, `database/pgx/v5`); файлы `up`/`down` встроены в бинарь через `embed` | Файлы — чистый SQL без аннотаций: у `goose` версия и направление задаются комментариями в самом файле. Правило проекта такие комментарии допускало бы как требование формата, но выбор сделан ради простых SQL-файлов. Через `embed` и `iofs` миграции становятся частью бинаря: `Dockerfile` не менялся, отдельного контейнера и CLI для миграций нет, схема всегда соответствует версии кода. Advisory lock драйвера не даёт двум экземплярам применять миграции одновременно; драйвер `pgx/v5` — чистый Go, `CGO_ENABLED=0` сохраняется. Миграции идут через отдельное соединение `database/sql` (`stdlib`), чтобы закрытие мигратора не закрывало общий пул. |
+| Подключение к БД | Отдельные переменные `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_SSLMODE`; строка подключения собирается в коде | Имена совпадают с переменными образа `postgres`, поэтому compose подставляет одни и те же значения обоим контейнерам. Пароль не вшит в готовый URL, а `postgres.Params.String()` и ошибки его не раскрывают. |
 | Брокер сообщений                            | Kafka                                                      | Выбор задан платформой `omsu.7bits.it` (события `account.registration.*`, `account.service.heartbeat`, `market.candle.closed`) — не альтернатива, а внешнее требование. В Задании 2 реализован клиентом **`github.com/segmentio/kafka-go`** — pure Go без cgo/librdkafka, в отличие от `confluent-kafka-go`. Выбор принципиален для multi-stage Alpine-сборки: `confluent-kafka-go` тянет `librdkafka-dev`/`gcc` в builder и `librdkafka.so` в runtime, что либо ломает `CGO_ENABLED=0`, либо требует Alpine-специфичных dev-пакетов и усложняет Dockerfile; `kafka-go` даёт встроенный `sasl/scram` под SCRAM-SHA-256 и модель ручного commit (`enable.auto.commit=false`-эквивалент) без этой цены. |
 | Среда разработки                            | Любая с поддержкой Go (не фиксируется)                     | Сборка и запуск не зависят от IDE (`go build`, `Docker`); конкретный редактор — личный выбор разработчика, не влияет на результат.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
@@ -409,8 +504,9 @@ python3 <docs-c4>/scripts/render.py docs/diagrams/c4-component-service.json
 3. **Открытый вопрос.** Источник поля `version` в финальной системе: сейчас
  статичный дефолт `0.1.0` из `SERVICE_VERSION`/кода; не определено, будет ли
  версия проставляться из CI/тега при релизе.
-4. **Открытый вопрос.** Выбор БД под будущее задание со стратегией (какая БД,
- схема, нужен ли отдельный DB-checker в `/health`) — не решён.
+4. **Решено в Задании 5.** БД — PostgreSQL 17, схема — три таблицы и
+ `schema_migrations` (раздел «Хранилище состояния»), в `/health` есть компонент
+ `postgres`.
 5. **Решено в Задании 2.** Трекер задач — GitHub Issues на
  `omsu-informational-systems/alexey-shishin-go`, 5 задач (Kafka-подключение,
  регистрация, приём свечи, публикация `HOLD`, реализация стратегии),
@@ -492,9 +588,28 @@ python3 <docs-c4>/scripts/render.py docs/diagrams/c4-component-service.json
  (старше порога возраста) не получают рекомендации, но обновляют окно и VWAP через
  `FreshnessGuard.OnStale`. Без этого при отставании группы окно имело бы дыры, а
  результат зависел бы от часов хоста.
-19. **Ограничение (Задание 4).** Окно и позиция хранятся в памяти. После перезапуска
- сервиса посреди дня VWAP считается от первой увиденной свечи (`metadata.windowFrom`
- это показывает), а открытая на платформе позиция стратегией не закрывается.
+19. **Решено в Задании 5 (в Задании 4 было ограничением).** Окно, позиция и остальное
+ состояние серий хранятся в БД и восстанавливаются при старте до регистрации: после
+ перезапуска посреди дня VWAP продолжается с прежнего окна. Только после сброса
+ состояния он снова строится от первой увиденной свечи (`metadata.windowFrom` это
+ показывает), а открытая на платформе позиция стратегией не закрывается (R-15).
  Повторный запуск того же `runId` с началом последовательности заново даёт
- `DEGRADED`-`HOLD` до перезапуска сервиса (`candleTime` идёт назад). Подробности —
- риски в [requirements.md](requirements.md).
+ `DEGRADED`-`HOLD`, пока не сброшено состояние серии (`candleTime` идёт назад, R-16);
+ процедура сброса — в [requirements.md](requirements.md#сброс-состояния).
+20. **Решение (Задание 5).** Дедупликация идёт только по `eventId` свечи
+ (`source_event_id`). Свеча с новым `eventId` и прежним `candleTime` — другое событие
+ платформы: стратегия обрабатывает её сама (повтор последней свечи возвращает прежнее
+ решение). Как платформа ведёт себя при повторном запуске, неизвестно (Q-2, Q-6 в
+ [requirements.md](requirements.md)).
+21. **Решение (Задание 5).** Неопубликованная рекомендация на устаревшей свече не
+ переотправляется: она устарела, `published_at` остаётся `NULL` (R-23). Фоновой досылки
+ нет, она относится к темам второго семестра.
+22. **Решение (Задание 5).** В БД попадают только свечи, прошедшие проверку и дошедшие до
+ стратегии (`DECIDED`, `OBSERVED`); некорректные и неразобранные не сохраняются.
+ Последний `sequenceNumber` для heartbeat берётся из свечи с наибольшим `processed_at`;
+ счётчики `processedCandles` и `publishedRecommendations` с начала процесса.
+23. **Ограничение (Задание 5).** Остаточные риски записаны в
+ [requirements.md](requirements.md): повторная публикация при сбое между `Produce` и
+ `published_at` (R-24), `dirty`-БД после обрыва миграции (R-25), вечное ожидание при
+ `*pgconn.ConnectError` постоянной природы (R-26), таблицы без очистки (R-27),
+ подмена решения `ContractGuard` без отката позиции (R-28).
