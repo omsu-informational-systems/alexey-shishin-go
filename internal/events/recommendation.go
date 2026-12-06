@@ -4,9 +4,25 @@ const EventTypeRecommendationCreated = "strategy.recommendation.created"
 
 const (
 	SignalHold = "HOLD"
+	SignalBuy  = "BUY"
+	SignalSell = "SELL"
 
 	DataQualityOK       = "OK"
 	DataQualityDegraded = "DEGRADED"
+)
+
+const (
+	SessionPhaseOutsideMainSession = "OUTSIDE_MAIN_SESSION"
+	SessionPhaseMainSessionWarmup  = "MAIN_SESSION_WARMUP"
+	SessionPhaseMainSession        = "MAIN_SESSION"
+	SessionPhaseFlatten            = "FLATTEN"
+)
+
+const (
+	MetadataKeyPositionEffect = "positionEffect"
+	MetadataKeyTargetPosition = "targetPosition"
+
+	PositionEffectClose = "CLOSE"
 )
 
 type RecommendationCreatedPayload struct {
