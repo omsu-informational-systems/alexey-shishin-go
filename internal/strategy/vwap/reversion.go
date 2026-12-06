@@ -2,6 +2,7 @@ package vwap
 
 import (
 	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -10,6 +11,8 @@ import (
 )
 
 type Reversion struct {
+	Logger *slog.Logger
+
 	params Params
 
 	mu     sync.Mutex
@@ -17,13 +20,25 @@ type Reversion struct {
 }
 
 func New(params Params) (*Reversion, error) {
+	return NewWithLogger(params, nil)
+}
+
+func NewWithLogger(params Params, logger *slog.Logger) (*Reversion, error) {
 	if err := params.Validate(); err != nil {
 		return nil, err
 	}
 	return &Reversion{
+		Logger: logger,
 		params: params,
 		series: make(map[seriesKey]*series),
 	}, nil
+}
+
+func (r *Reversion) log() *slog.Logger {
+	if r.Logger != nil {
+		return r.Logger
+	}
+	return slog.Default()
 }
 
 func (r *Reversion) seriesFor(payload events.CandleClosedPayload) *series {
