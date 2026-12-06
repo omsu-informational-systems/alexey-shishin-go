@@ -85,8 +85,9 @@ func main() {
 	}
 
 	stats := candles.NewStats()
+	vwapReversion := newVWAPReversion(cfg.VWAP, logger)
 	recommendationHandler := &strategy.Handler{
-		Strategy:  strategy.HoldStrategy{},
+		Strategy:  strategy.NewContractGuard(vwapReversion, logger),
 		Publisher: producer,
 		Clock:     strategy.ClockFunc(time.Now),
 		Identity:  identity,
@@ -94,10 +95,11 @@ func main() {
 		Logger:    logger,
 	}
 	freshnessGuard := &strategy.FreshnessGuard{
-		Next:   recommendationHandler,
-		MaxAge: cfg.RecommendationMaxCandleAge,
-		Clock:  strategy.ClockFunc(time.Now),
-		Logger: logger,
+		Next:    recommendationHandler,
+		MaxAge:  cfg.RecommendationMaxCandleAge,
+		Clock:   strategy.ClockFunc(time.Now),
+		Logger:  logger,
+		OnStale: vwapReversion,
 	}
 	readers := &closerSet{logger: logger}
 
