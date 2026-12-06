@@ -2,7 +2,9 @@ package config
 
 import (
 	"fmt"
+	"math"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -31,6 +33,17 @@ type Config struct {
 	StrategyID       string
 	StrategyName     string
 	Description      string
+
+	VWAP VWAP
+}
+
+type VWAP struct {
+	Window         int
+	MinCandles     int
+	EntryDeviation float64
+	ExitDeviation  float64
+	EntryLots      int
+	AllowShort     bool
 }
 
 const (
@@ -44,6 +57,13 @@ const (
 	defaultTopicRecommendationCreated = "strategy.recommendation.created"
 
 	defaultRecommendationMaxCandleAge = 20 * time.Second
+
+	defaultVWAPWindow         = 30
+	defaultVWAPMinCandles     = 10
+	defaultVWAPEntryDeviation = 0.002
+	defaultVWAPExitDeviation  = 0.0005
+	defaultVWAPEntryLots      = 1
+	defaultVWAPAllowShort     = true
 )
 
 func Load() (Config, error) {
@@ -110,6 +130,25 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("config: environment variable RECOMMENDATION_MAX_CANDLE_AGE must not be negative, got %q", os.Getenv("RECOMMENDATION_MAX_CANDLE_AGE"))
 	}
 
+	if cfg.VWAP.Window, err = parseIntEnv("VWAP_WINDOW", defaultVWAPWindow); err != nil {
+		return Config{}, err
+	}
+	if cfg.VWAP.MinCandles, err = parseIntEnv("VWAP_MIN_CANDLES", defaultVWAPMinCandles); err != nil {
+		return Config{}, err
+	}
+	if cfg.VWAP.EntryDeviation, err = parseFloatEnv("VWAP_ENTRY_DEVIATION", defaultVWAPEntryDeviation); err != nil {
+		return Config{}, err
+	}
+	if cfg.VWAP.ExitDeviation, err = parseFloatEnv("VWAP_EXIT_DEVIATION", defaultVWAPExitDeviation); err != nil {
+		return Config{}, err
+	}
+	if cfg.VWAP.EntryLots, err = parseIntEnv("VWAP_ENTRY_LOTS", defaultVWAPEntryLots); err != nil {
+		return Config{}, err
+	}
+	if cfg.VWAP.AllowShort, err = parseBoolEnv("VWAP_ALLOW_SHORT", defaultVWAPAllowShort); err != nil {
+		return Config{}, err
+	}
+
 	return cfg, nil
 }
 
@@ -139,6 +178,45 @@ func parseDurationEnv(name string, fallback time.Duration) (time.Duration, error
 		return 0, fmt.Errorf("config: environment variable %s must be a valid duration: %w", name, err)
 	}
 	return d, nil
+}
+
+func parseIntEnv(name string, fallback int) (int, error) {
+	v := os.Getenv(name)
+	if v == "" {
+		return fallback, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		return 0, fmt.Errorf("config: environment variable %s must be a valid integer: %w", name, err)
+	}
+	return n, nil
+}
+
+func parseFloatEnv(name string, fallback float64) (float64, error) {
+	v := os.Getenv(name)
+	if v == "" {
+		return fallback, nil
+	}
+	n, err := strconv.ParseFloat(v, 64)
+	if err != nil {
+		return 0, fmt.Errorf("config: environment variable %s must be a valid number: %w", name, err)
+	}
+	if math.IsNaN(n) || math.IsInf(n, 0) {
+		return 0, fmt.Errorf("config: environment variable %s must be a finite number, got %q", name, v)
+	}
+	return n, nil
+}
+
+func parseBoolEnv(name string, fallback bool) (bool, error) {
+	v := os.Getenv(name)
+	if v == "" {
+		return fallback, nil
+	}
+	b, err := strconv.ParseBool(v)
+	if err != nil {
+		return false, fmt.Errorf("config: environment variable %s must be a valid boolean: %w", name, err)
+	}
+	return b, nil
 }
 
 func getEnv(key, fallback string) string {

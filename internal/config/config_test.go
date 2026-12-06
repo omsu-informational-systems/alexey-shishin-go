@@ -220,6 +220,102 @@ func TestLoadRejectsNegativeRecommendationMaxCandleAge(t *testing.T) {
 	}
 }
 
+func TestLoadDefaultsForVWAP(t *testing.T) {
+	setAllRequiredEnv(t)
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if cfg.VWAP.Window != defaultVWAPWindow {
+		t.Fatalf("expected default window %d, got %d", defaultVWAPWindow, cfg.VWAP.Window)
+	}
+	if cfg.VWAP.MinCandles != defaultVWAPMinCandles {
+		t.Fatalf("expected default min candles %d, got %d", defaultVWAPMinCandles, cfg.VWAP.MinCandles)
+	}
+	if cfg.VWAP.EntryDeviation != defaultVWAPEntryDeviation {
+		t.Fatalf("expected default entry deviation %v, got %v", defaultVWAPEntryDeviation, cfg.VWAP.EntryDeviation)
+	}
+	if cfg.VWAP.ExitDeviation != defaultVWAPExitDeviation {
+		t.Fatalf("expected default exit deviation %v, got %v", defaultVWAPExitDeviation, cfg.VWAP.ExitDeviation)
+	}
+	if cfg.VWAP.EntryLots != defaultVWAPEntryLots {
+		t.Fatalf("expected default entry lots %d, got %d", defaultVWAPEntryLots, cfg.VWAP.EntryLots)
+	}
+	if cfg.VWAP.AllowShort != defaultVWAPAllowShort {
+		t.Fatalf("expected default allow short %v, got %v", defaultVWAPAllowShort, cfg.VWAP.AllowShort)
+	}
+}
+
+func TestLoadAllowsOverridingVWAP(t *testing.T) {
+	setAllRequiredEnv(t)
+	t.Setenv("VWAP_WINDOW", "50")
+	t.Setenv("VWAP_MIN_CANDLES", "20")
+	t.Setenv("VWAP_ENTRY_DEVIATION", "0.01")
+	t.Setenv("VWAP_EXIT_DEVIATION", "0.002")
+	t.Setenv("VWAP_ENTRY_LOTS", "3")
+	t.Setenv("VWAP_ALLOW_SHORT", "false")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if cfg.VWAP.Window != 50 {
+		t.Fatalf("expected window 50, got %d", cfg.VWAP.Window)
+	}
+	if cfg.VWAP.MinCandles != 20 {
+		t.Fatalf("expected min candles 20, got %d", cfg.VWAP.MinCandles)
+	}
+	if cfg.VWAP.EntryDeviation != 0.01 {
+		t.Fatalf("expected entry deviation 0.01, got %v", cfg.VWAP.EntryDeviation)
+	}
+	if cfg.VWAP.ExitDeviation != 0.002 {
+		t.Fatalf("expected exit deviation 0.002, got %v", cfg.VWAP.ExitDeviation)
+	}
+	if cfg.VWAP.EntryLots != 3 {
+		t.Fatalf("expected entry lots 3, got %d", cfg.VWAP.EntryLots)
+	}
+	if cfg.VWAP.AllowShort != false {
+		t.Fatalf("expected allow short false, got %v", cfg.VWAP.AllowShort)
+	}
+}
+
+func TestLoadRejectsUnparsableVWAPVars(t *testing.T) {
+	for _, name := range []string{"VWAP_WINDOW", "VWAP_MIN_CANDLES", "VWAP_ENTRY_DEVIATION", "VWAP_EXIT_DEVIATION", "VWAP_ENTRY_LOTS", "VWAP_ALLOW_SHORT"} {
+		t.Run(name, func(t *testing.T) {
+			setAllRequiredEnv(t)
+			t.Setenv(name, "abc")
+
+			_, err := Load()
+			if err == nil {
+				t.Fatalf("expected an error for an unparsable %s", name)
+			}
+			if !strings.Contains(err.Error(), name) {
+				t.Fatalf("expected error to name %s, got %q", name, err.Error())
+			}
+		})
+	}
+}
+
+func TestLoadRejectsNonFiniteVWAPDeviation(t *testing.T) {
+	for _, name := range []string{"VWAP_ENTRY_DEVIATION", "VWAP_EXIT_DEVIATION"} {
+		for _, v := range []string{"NaN", "+Inf", "-Inf"} {
+			t.Run(name+"/"+v, func(t *testing.T) {
+				setAllRequiredEnv(t)
+				t.Setenv(name, v)
+
+				_, err := Load()
+				if err == nil {
+					t.Fatalf("expected an error for a non-finite %s", name)
+				}
+				if !strings.Contains(err.Error(), name) {
+					t.Fatalf("expected error to name %s, got %q", name, err.Error())
+				}
+			})
+		}
+	}
+}
+
 func TestLoadRejectsBootstrapServersWithoutAnyAddress(t *testing.T) {
 	setAllRequiredEnv(t)
 	t.Setenv("KAFKA_BOOTSTRAP_SERVERS", " , ,")
