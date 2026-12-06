@@ -86,9 +86,25 @@ func (c *Consumer) handle(ctx context.Context, msg broker.Message) error {
 		return nil
 	}
 
+	if err := validateCandleEnvelope(envelope); err != nil {
+		c.log().Warn("candle message failed envelope validation, skipping", "eventId", envelope.EventID, "error", err.Error())
+		if commitErr := c.Source.Commit(ctx, msg); commitErr != nil {
+			return fmt.Errorf("candles: commit invalid envelope: %w", commitErr)
+		}
+		return nil
+	}
+
 	var payload events.CandleClosedPayload
 	if err := envelope.DecodePayload(&payload); err != nil {
 		return fmt.Errorf("candles: decode payload: %w", err)
+	}
+
+	if err := validateCandlePayload(payload); err != nil {
+		c.log().Warn("candle message failed payload validation, skipping", "eventId", envelope.EventID, "error", err.Error())
+		if commitErr := c.Source.Commit(ctx, msg); commitErr != nil {
+			return fmt.Errorf("candles: commit invalid payload: %w", commitErr)
+		}
+		return nil
 	}
 
 	for _, handler := range c.Handlers {

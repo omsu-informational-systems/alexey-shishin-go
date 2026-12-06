@@ -105,6 +105,7 @@ func candleMessage(t *testing.T, runID, ticker string, seq int64) broker.Message
 		RunID:          runID,
 		Instrument:     events.Instrument{Ticker: ticker},
 		SequenceNumber: seq,
+		CandleTime:     time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
 		Open:           "100.50",
 		High:           "101.00",
 		Low:            "99.90",
@@ -143,6 +144,92 @@ type capturingHandler struct {
 func (h *capturingHandler) HandleCandle(_ context.Context, _ events.Envelope, p events.CandleClosedPayload) error {
 	h.capture(p)
 	return nil
+}
+
+func invalidCandleMessage(t *testing.T) broker.Message {
+	t.Helper()
+	payload := events.CandleClosedPayload{
+		RunID:      "",
+		Instrument: events.Instrument{Ticker: "SBER"},
+		Open:       "100.50",
+		High:       "101.00",
+		Low:        "99.90",
+		Close:      "100.80",
+	}
+	env := events.NewEnvelope(eventTypeCandleClosed, "corr-1", "platform", nil, payload)
+	raw, err := json.Marshal(env)
+	if err != nil {
+		t.Fatalf("marshal fixture: %v", err)
+	}
+	return broker.Message{Topic: "market.candle.closed", Value: raw}
+}
+
+func TestHandleSkipsInvalidCandleCommitsAndDoesNotCallHandlers(t *testing.T) {
+	log := &callLog{}
+	fc := &fakeConsumer{log: log}
+	c := New(fc, nil, &recordingHandler{name: "h", log: log})
+
+	if err := c.handle(context.Background(), invalidCandleMessage(t)); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if got := log.snapshot(); len(got) != 1 || got[0] != "commit" {
+		t.Fatalf("expected only a commit for an invalid candle, got %v", got)
+	}
+	if len(fc.commits) != 1 {
+		t.Fatalf("expected exactly 1 commit, got %d", len(fc.commits))
+	}
+}
+
+func TestHandleSkipsCandleWithInvalidEnvelopeCommitsAndDoesNotCallHandlers(t *testing.T) {
+	cases := map[string]string{
+		"missing correlationId": `{"eventId":"e1","eventType":"market.candle.closed","schemaVersion":"1.0","occurredAt":"2026-01-01T00:00:00Z","producer":"platform","payload":{"runId":"run-1"}}`,
+		"missing producer":      `{"eventId":"e1","eventType":"market.candle.closed","schemaVersion":"1.0","occurredAt":"2026-01-01T00:00:00Z","correlationId":"corr-1","payload":{"runId":"run-1"}}`,
+		"missing schemaVersion": `{"eventId":"e1","eventType":"market.candle.closed","occurredAt":"2026-01-01T00:00:00Z","correlationId":"corr-1","producer":"platform","payload":{"runId":"run-1"}}`,
+		"missing eventId":       `{"eventType":"market.candle.closed","schemaVersion":"1.0","occurredAt":"2026-01-01T00:00:00Z","correlationId":"corr-1","producer":"platform","payload":{"runId":"run-1"}}`,
+		"null payload":          `{"eventId":"e1","eventType":"market.candle.closed","schemaVersion":"1.0","occurredAt":"2026-01-01T00:00:00Z","correlationId":"corr-1","producer":"platform","payload":null}`,
+	}
+
+	for name, raw := range cases {
+		t.Run(name, func(t *testing.T) {
+			log := &callLog{}
+			fc := &fakeConsumer{log: log}
+			c := New(fc, nil, &recordingHandler{name: "h", log: log})
+
+			if err := c.handle(context.Background(), broker.Message{Value: []byte(raw)}); err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			if got := log.snapshot(); len(got) != 1 || got[0] != "commit" {
+				t.Fatalf("expected only a commit for %s, got %v", name, got)
+			}
+		})
+	}
+}
+
+func TestHandleContinuesAfterInvalidCandleAndProcessesNextValidOne(t *testing.T) {
+	fc := &fakeConsumer{}
+	fc.queue = append(fc.queue, invalidCandleMessage(t), candleMessage(t, "run-1", "SBER", 1))
+	stats := NewStats()
+	c := New(fc, nil, stats)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	done := make(chan struct{})
+	go func() {
+		c.Run(ctx)
+		close(done)
+	}()
+
+	waitFor(t, func() bool { return stats.ProcessedCandles() == 1 }, 3*time.Second)
+
+	cancel()
+	<-done
+
+	if len(fc.commits) != 2 {
+		t.Fatalf("expected 2 commits (invalid skipped, valid processed), got %d", len(fc.commits))
+	}
 }
 
 func TestHandleSkipsCommitsAndDoesNotCallHandlersForOtherEventTypes(t *testing.T) {
