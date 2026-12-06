@@ -20,6 +20,7 @@ import (
 	"github.com/omsu-informational-systems/alexey-shishin/internal/heartbeat"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/httpserver"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/registration"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/strategy"
 )
 
 const shutdownTimeout = 10 * time.Second
@@ -65,10 +66,11 @@ func main() {
 	}()
 
 	producer := broker.NewKafkaProducer(broker.ProducerParams{
-		Brokers:   cfg.KafkaBootstrapServers,
-		Transport: transport,
-		Logger:    logger,
-		Liveness:  producerLiveness,
+		Brokers:      cfg.KafkaBootstrapServers,
+		Transport:    transport,
+		Logger:       logger,
+		Liveness:     producerLiveness,
+		BatchTimeout: 10 * time.Millisecond,
 	})
 
 	identity := account.Identity{
@@ -83,6 +85,20 @@ func main() {
 	}
 
 	stats := candles.NewStats()
+	recommendationHandler := &strategy.Handler{
+		Strategy:  strategy.HoldStrategy{},
+		Publisher: producer,
+		Clock:     strategy.ClockFunc(time.Now),
+		Identity:  identity,
+		Topic:     cfg.TopicRecommendationCreated,
+		Logger:    logger,
+	}
+	freshnessGuard := &strategy.FreshnessGuard{
+		Next:   recommendationHandler,
+		MaxAge: cfg.RecommendationMaxCandleAge,
+		Clock:  strategy.ClockFunc(time.Now),
+		Logger: logger,
+	}
 	readers := &closerSet{logger: logger}
 
 	service := &app.Service{
@@ -120,14 +136,15 @@ func main() {
 		}),
 		OnRegistered: []app.Runner{
 			&heartbeat.Heartbeat{
-				Producer:   producer,
-				Topic:      cfg.TopicHeartbeat,
-				Identity:   identity,
-				InstanceID: events.NewUUIDv4(),
-				StartedAt:  time.Now().UTC(),
-				Candles:    stats,
-				Metadata:   map[string]string{"appVersion": cfg.ServiceVersion},
-				Logger:     logger,
+				Producer:        producer,
+				Topic:           cfg.TopicHeartbeat,
+				Identity:        identity,
+				InstanceID:      events.NewUUIDv4(),
+				StartedAt:       time.Now().UTC(),
+				Candles:         stats,
+				Recommendations: recommendationHandler,
+				Metadata:        map[string]string{"appVersion": cfg.ServiceVersion},
+				Logger:          logger,
 			},
 			app.RunnerFunc(func(ctx context.Context) {
 				candleReader, err := broker.NewKafkaConsumer(ctx, broker.ConsumerParams{
@@ -147,7 +164,7 @@ func main() {
 				if !readers.Add(candleReader) {
 					return
 				}
-				candles.New(candleReader, logger, stats, candles.LogHandler{Logger: logger}).Run(ctx)
+				candles.New(candleReader, logger, stats, freshnessGuard, candles.LogHandler{Logger: logger}).Run(ctx)
 			}),
 		},
 	}
