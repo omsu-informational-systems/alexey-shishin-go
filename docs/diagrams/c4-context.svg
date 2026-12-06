@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1985 754" width="1985" height="754" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
-<!-- c4-model sha256:1c4975c07632792436b30fc741ca2a2b47c6af3f64c3a65428c8703c4bb7b6e6 -->
+<!-- c4-model sha256:4eecde3a043cdb198693b93eda8cafc06ff82a624918b8532e3b734259e647d6 -->
 <title>vwap-reversion — контекст</title>
 <defs>
 <marker id="m5F5E5A" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,1 L9,5 L0,9 z" fill="#5F5E5A"/></marker>
@@ -7,7 +7,7 @@
 <rect width="1985" height="754" fill="#fff"/>
 <text x="30" y="30" font-size="18" font-weight="bold" fill="#2C2C2A">vwap-reversion — контекст</text>
 <text x="30" y="50" font-size="11.5" fill="#5F5E5A">Вызывающий сверху, вызываемый снизу: стрелки идут вниз. На стрелке: что делает вызов и [формат/транспорт].</text>
-<text x="30" y="66" font-size="11.5" fill="#5F5E5A">Каждая свежая валидная свеча market.candle.closed даёт одну рекомендацию HOLD в strategy.recommendation.created (стрелка 4); устаревшие свечи пропускаются без публикации</text>
+<text x="30" y="66" font-size="11.5" fill="#5F5E5A">Каждая свежая валидная свеча market.candle.closed даёт рекомендацию BUY, SELL или HOLD в strategy.recommendation.created (стрелка 4); устаревшая свеча без публикации, но обновляет окно</text>
 <g transform="translate(0,86)">
 <rect x="0" y="32" width="1985" height="80" fill="#FAF9F5"/>
 <text x="30" y="76.0" font-size="12.5" font-weight="bold" fill="#5F5E5A">Люди</text>

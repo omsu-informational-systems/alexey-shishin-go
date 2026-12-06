@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2902 2178" width="2902" height="2178" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
-<!-- c4-model sha256:6fabcb2cbb1d5b501116ae61d42529063e2c6e01434e067382c3c6664dd42cf3 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3194 2450" width="3194" height="2450" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<!-- c4-model sha256:88c6e4163ff9f3a66a8caee435ad512d776045e8bd2a6e110e15f9e1002c33bc -->
 <title>vwap-reversion — компоненты сервиса</title>
 <defs>
 <marker id="m0F6E56" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,1 L9,5 L0,9 z" fill="#0F6E56"/></marker>
@@ -8,25 +8,27 @@
 <marker id="m5F5E5A" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,1 L9,5 L0,9 z" fill="#5F5E5A"/></marker>
 <marker id="m993C1D" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,1 L9,5 L0,9 z" fill="#993C1D"/></marker>
 </defs>
-<rect width="2902" height="2178" fill="#fff"/>
+<rect width="3194" height="2450" fill="#fff"/>
 <text x="30" y="30" font-size="18" font-weight="bold" fill="#2C2C2A">vwap-reversion — компоненты сервиса</text>
 <text x="30" y="50" font-size="11.5" fill="#5F5E5A">Вызывающий сверху, вызываемый снизу: стрелки идут вниз. На стрелке: что делает вызов и [формат/транспорт].</text>
-<text x="30" y="66" font-size="11.5" fill="#5F5E5A">Общие пакеты events, retry и account не показаны; топики Kafka — в таблице связей</text>
+<text x="30" y="66" font-size="11.5" fill="#5F5E5A">Общие пакеты events, retry и account не показаны; ContractGuard и FreshnessGuard — внутри strategy; топики Kafka — в таблице связей</text>
 <g transform="translate(0,86)">
-<rect x="0" y="32" width="2902" height="80" fill="#FAF9F5"/>
+<rect x="0" y="32" width="3194" height="80" fill="#FAF9F5"/>
 <text x="30" y="76.0" font-size="12.5" font-weight="bold" fill="#5F5E5A">Люди</text>
 <text x="30" y="220.0" font-size="12.5" font-weight="bold" fill="#5F5E5A">Точка входа</text>
-<rect x="0" y="400" width="2902" height="80" fill="#FAF9F5"/>
+<rect x="0" y="400" width="3194" height="80" fill="#FAF9F5"/>
 <text x="30" y="444.0" font-size="12.5" font-weight="bold" fill="#5F5E5A">Запуск</text>
-<text x="30" y="700.0" font-size="12.5" font-weight="bold" fill="#5F5E5A">Статус и</text>
-<text x="30" y="716.0" font-size="12.5" font-weight="bold" fill="#5F5E5A">heartbeat</text>
-<rect x="0" y="888" width="2902" height="80" fill="#FAF9F5"/>
-<text x="30" y="924.0" font-size="12.5" font-weight="bold" fill="#5F5E5A">Регистрация и</text>
-<text x="30" y="940.0" font-size="12.5" font-weight="bold" fill="#5F5E5A">свечи</text>
-<text x="30" y="1116.0" font-size="12.5" font-weight="bold" fill="#5F5E5A">Стратегия</text>
-<rect x="0" y="1216" width="2902" height="80" fill="#FAF9F5"/>
-<text x="30" y="1260.0" font-size="12.5" font-weight="bold" fill="#5F5E5A">Транспорт</text>
-<text x="30" y="1404.0" font-size="12.5" font-weight="bold" fill="#5F5E5A">Внешние системы</text>
+<text x="30" y="660.0" font-size="12.5" font-weight="bold" fill="#5F5E5A">Статус и</text>
+<text x="30" y="676.0" font-size="12.5" font-weight="bold" fill="#5F5E5A">heartbeat</text>
+<rect x="0" y="848" width="3194" height="80" fill="#FAF9F5"/>
+<text x="30" y="884.0" font-size="12.5" font-weight="bold" fill="#5F5E5A">Регистрация и</text>
+<text x="30" y="900.0" font-size="12.5" font-weight="bold" fill="#5F5E5A">свечи</text>
+<text x="30" y="1076.0" font-size="12.5" font-weight="bold" fill="#5F5E5A">Стратегия</text>
+<rect x="0" y="1216" width="3194" height="80" fill="#FAF9F5"/>
+<text x="30" y="1260.0" font-size="12.5" font-weight="bold" fill="#5F5E5A">Расчёт стратегии</text>
+<text x="30" y="1484.0" font-size="12.5" font-weight="bold" fill="#5F5E5A">Транспорт</text>
+<rect x="0" y="1584" width="3194" height="80" fill="#FAF9F5"/>
+<text x="30" y="1628.0" font-size="12.5" font-weight="bold" fill="#5F5E5A">Внешние системы</text>
 <rect x="420.0" y="40" width="240" height="64" rx="32.0" fill="#FBEAF0" stroke="#993556" stroke-width="1.5"/>
 <text x="540.0" y="76.0" text-anchor="middle" font-size="13" font-weight="bold" fill="#4B1528">Студент-оператор</text>
 <rect x="810.0" y="184" width="240" height="64" rx="9" fill="#E6F1FB" stroke="#185FA5" stroke-width="1.5"/>
@@ -41,160 +43,175 @@
 <rect x="1200.0" y="408" width="240" height="64" rx="9" fill="#E6F1FB" stroke="#185FA5" stroke-width="1.5"/>
 <text x="1320.0" y="438.0" text-anchor="middle" font-size="13" font-weight="bold" fill="#042C53">Application</text>
 <text x="1320.0" y="454.0" text-anchor="middle" font-size="10" fill="#042C53" opacity="0.85">Go, internal/app</text>
-<rect x="420.0" y="672" width="240" height="64" rx="9" fill="#E6F1FB" stroke="#185FA5" stroke-width="1.5"/>
-<text x="540.0" y="702.0" text-anchor="middle" font-size="13" font-weight="bold" fill="#042C53">Health Registry</text>
-<text x="540.0" y="718.0" text-anchor="middle" font-size="10" fill="#042C53" opacity="0.85">Go, internal/health</text>
-<rect x="1200.0" y="672" width="240" height="64" rx="9" fill="#E6F1FB" stroke="#185FA5" stroke-width="1.5"/>
-<text x="1320.0" y="702.0" text-anchor="middle" font-size="13" font-weight="bold" fill="#042C53">Heartbeat</text>
-<text x="1320.0" y="718.0" text-anchor="middle" font-size="10" fill="#042C53" opacity="0.85">Go, internal/heartbeat</text>
-<rect x="810.0" y="896" width="240" height="64" rx="9" fill="#E6F1FB" stroke="#185FA5" stroke-width="1.5"/>
-<text x="930.0" y="926.0" text-anchor="middle" font-size="13" font-weight="bold" fill="#042C53">Registration</text>
-<text x="930.0" y="942.0" text-anchor="middle" font-size="10" fill="#042C53" opacity="0.85">Go, internal/registration</text>
-<rect x="1200.0" y="896" width="240" height="64" rx="9" fill="#E6F1FB" stroke="#185FA5" stroke-width="1.5"/>
-<text x="1320.0" y="926.0" text-anchor="middle" font-size="13" font-weight="bold" fill="#042C53">Candle Consumer</text>
-<text x="1320.0" y="942.0" text-anchor="middle" font-size="10" fill="#042C53" opacity="0.85">Go, internal/candles</text>
-<rect x="1395.0" y="1080" width="240" height="64" rx="9" fill="#E6F1FB" stroke="#185FA5" stroke-width="1.5"/>
-<text x="1515.0" y="1110.0" text-anchor="middle" font-size="13" font-weight="bold" fill="#042C53">Freshness Guard + Handler</text>
-<text x="1515.0" y="1126.0" text-anchor="middle" font-size="10" fill="#042C53" opacity="0.85">Go, internal/strategy</text>
-<rect x="810.0" y="1224" width="240" height="64" rx="9" fill="#E6F1FB" stroke="#185FA5" stroke-width="1.5"/>
-<text x="930.0" y="1254.0" text-anchor="middle" font-size="13" font-weight="bold" fill="#042C53">Kafka Connector</text>
-<text x="930.0" y="1270.0" text-anchor="middle" font-size="10" fill="#042C53" opacity="0.85">kafka-go, internal/broker</text>
-<rect x="810.0" y="1368" width="240" height="64" rx="9" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="1.5" stroke-dasharray="6 4"/>
-<text x="930.0" y="1398.0" text-anchor="middle" font-size="13" font-weight="bold" fill="#2C2C2A">Платформа omsu.7bits.it</text>
-<text x="930.0" y="1414.0" text-anchor="middle" font-size="10" fill="#2C2C2A" opacity="0.85">Kafka</text>
+<rect x="420.0" y="632" width="240" height="64" rx="9" fill="#E6F1FB" stroke="#185FA5" stroke-width="1.5"/>
+<text x="540.0" y="662.0" text-anchor="middle" font-size="13" font-weight="bold" fill="#042C53">Health Registry</text>
+<text x="540.0" y="678.0" text-anchor="middle" font-size="10" fill="#042C53" opacity="0.85">Go, internal/health</text>
+<rect x="1200.0" y="632" width="240" height="64" rx="9" fill="#E6F1FB" stroke="#185FA5" stroke-width="1.5"/>
+<text x="1320.0" y="662.0" text-anchor="middle" font-size="13" font-weight="bold" fill="#042C53">Heartbeat</text>
+<text x="1320.0" y="678.0" text-anchor="middle" font-size="10" fill="#042C53" opacity="0.85">Go, internal/heartbeat</text>
+<rect x="810.0" y="856" width="240" height="64" rx="9" fill="#E6F1FB" stroke="#185FA5" stroke-width="1.5"/>
+<text x="930.0" y="886.0" text-anchor="middle" font-size="13" font-weight="bold" fill="#042C53">Registration</text>
+<text x="930.0" y="902.0" text-anchor="middle" font-size="10" fill="#042C53" opacity="0.85">Go, internal/registration</text>
+<rect x="1200.0" y="856" width="240" height="64" rx="9" fill="#E6F1FB" stroke="#185FA5" stroke-width="1.5"/>
+<text x="1320.0" y="886.0" text-anchor="middle" font-size="13" font-weight="bold" fill="#042C53">Candle Consumer</text>
+<text x="1320.0" y="902.0" text-anchor="middle" font-size="10" fill="#042C53" opacity="0.85">Go, internal/candles</text>
+<rect x="1395.0" y="1040" width="240" height="64" rx="9" fill="#E6F1FB" stroke="#185FA5" stroke-width="1.5"/>
+<text x="1515.0" y="1070.0" text-anchor="middle" font-size="13" font-weight="bold" fill="#042C53">Strategy Handler + Guards</text>
+<text x="1515.0" y="1086.0" text-anchor="middle" font-size="10" fill="#042C53" opacity="0.85">Go, internal/strategy</text>
+<rect x="1395.0" y="1224" width="240" height="64" rx="9" fill="#E6F1FB" stroke="#185FA5" stroke-width="1.5"/>
+<text x="1515.0" y="1254.0" text-anchor="middle" font-size="13" font-weight="bold" fill="#042C53">Strategy Engine (VWAP)</text>
+<text x="1515.0" y="1270.0" text-anchor="middle" font-size="10" fill="#042C53" opacity="0.85">Go, internal/strategy/vwap</text>
+<rect x="810.0" y="1448" width="240" height="64" rx="9" fill="#E6F1FB" stroke="#185FA5" stroke-width="1.5"/>
+<text x="930.0" y="1478.0" text-anchor="middle" font-size="13" font-weight="bold" fill="#042C53">Kafka Connector</text>
+<text x="930.0" y="1494.0" text-anchor="middle" font-size="10" fill="#042C53" opacity="0.85">kafka-go, internal/broker</text>
+<rect x="810.0" y="1592" width="240" height="64" rx="9" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="930.0" y="1622.0" text-anchor="middle" font-size="13" font-weight="bold" fill="#2C2C2A">Платформа omsu.7bits.it</text>
+<text x="930.0" y="1638.0" text-anchor="middle" font-size="10" fill="#2C2C2A" opacity="0.85">Kafka</text>
 <path d="M420.0,72.0 L226.0,72.0 L226.0,440.0 L420.0,440.0" fill="none" stroke="#5F5E5A" stroke-width="1.6" marker-end="url(#m5F5E5A)"/>
 <path d="M930.0,248.0 L930.0,408.0" fill="none" stroke="#185FA5" stroke-width="1.6" marker-end="url(#m185FA5)"/>
-<path d="M890.0,248.0 L890.0,294.0 L540.0,294.0 L540.0,408.0" fill="none" stroke="#185FA5" stroke-width="1.6" marker-end="url(#m185FA5)"/>
+<path d="M890.0,248.0 L890.0,334.0 L540.0,334.0 L540.0,408.0" fill="none" stroke="#185FA5" stroke-width="1.6" marker-end="url(#m185FA5)"/>
 <path d="M970.0,248.0 L970.0,374.0 L1320.0,374.0 L1320.0,408.0" fill="none" stroke="#185FA5" stroke-width="1.6" marker-end="url(#m185FA5)"/>
-<path d="M1050.0,205.0 L1840.2,205.0 L1840.2,1267.0 L1050.0,1267.0" fill="none" stroke="#185FA5" stroke-width="1.6" marker-end="url(#m185FA5)"/>
-<path d="M1050.0,227.0 L1750.6,227.0 L1750.6,1123.0 L1635.0,1123.0" fill="none" stroke="#185FA5" stroke-width="1.6" marker-end="url(#m185FA5)"/>
-<path d="M540.0,472.0 L540.0,672.0" fill="none" stroke="#5F5E5A" stroke-width="1.6" marker-end="url(#m5F5E5A)"/>
-<path d="M1280.0,472.0 L1280.0,598.0 L950.0,598.0 L950.0,896.0" fill="none" stroke="#534AB7" stroke-width="1.6" marker-end="url(#m534AB7)"/>
-<path d="M1358.0,472.0 L1358.0,672.0" fill="none" stroke="#534AB7" stroke-width="1.6" marker-end="url(#m534AB7)"/>
-<path d="M1320.0,472.0 L1320.0,638.0 L1125.0,638.0 L1125.0,782.0 L1300.0,782.0 L1300.0,896.0" fill="none" stroke="#534AB7" stroke-width="1.6" marker-end="url(#m534AB7)"/>
-<path d="M540.0,736.0 L540.0,822.0 L910.0,822.0 L910.0,896.0" fill="none" stroke="#0F6E56" stroke-width="1.6" marker-end="url(#m0F6E56)"/>
-<path d="M420.0,704.0 L282.0,704.0 L282.0,1267.0 L810.0,1267.0" fill="none" stroke="#0F6E56" stroke-width="1.6" marker-end="url(#m0F6E56)"/>
-<path d="M1338.0,736.0 L1338.0,896.0" fill="none" stroke="#993C1D" stroke-width="1.6" marker-end="url(#m993C1D)"/>
-<path d="M1440.0,715.0 L1705.8,715.0 L1705.8,1101.0 L1635.0,1101.0" fill="none" stroke="#993C1D" stroke-width="1.6" marker-end="url(#m993C1D)"/>
-<path d="M810.0,928.0 L338.0,928.0 L338.0,1245.0 L810.0,1245.0" fill="none" stroke="#5F5E5A" stroke-width="1.6" marker-end="url(#m5F5E5A)"/>
-<path d="M1440.0,693.0 L1795.4,693.0 L1795.4,1245.0 L1050.0,1245.0" fill="none" stroke="#993C1D" stroke-width="1.6" marker-end="url(#m993C1D)"/>
-<path d="M1300.0,960.0 L1300.0,1006.0 L910.0,1006.0 L910.0,1224.0" fill="none" stroke="#5F5E5A" stroke-width="1.6" marker-end="url(#m5F5E5A)"/>
-<path d="M1419.0,960.0 L1419.0,1080.0" fill="none" stroke="#5F5E5A" stroke-width="1.6" marker-end="url(#m5F5E5A)"/>
-<path d="M1515.0,1144.0 L1515.0,1190.0 L950.0,1190.0 L950.0,1224.0" fill="none" stroke="#5F5E5A" stroke-width="1.6" marker-end="url(#m5F5E5A)"/>
-<path d="M930.0,1288.0 L930.0,1368.0" fill="none" stroke="#5F5E5A" stroke-width="1.6" marker-end="url(#m5F5E5A)"/>
+<path d="M1050.0,194.0 L1847.7,194.0 L1847.7,1480.0 L1050.0,1480.0" fill="none" stroke="#185FA5" stroke-width="1.6" marker-end="url(#m185FA5)"/>
+<path d="M1050.0,238.0 L1773.0,238.0 L1773.0,1083.0 L1635.0,1083.0" fill="none" stroke="#185FA5" stroke-width="1.6" marker-end="url(#m185FA5)"/>
+<path d="M1050.0,216.0 L1810.3,216.0 L1810.3,1256.0 L1635.0,1256.0" fill="none" stroke="#185FA5" stroke-width="1.6" marker-end="url(#m185FA5)"/>
+<path d="M540.0,472.0 L540.0,632.0" fill="none" stroke="#5F5E5A" stroke-width="1.6" marker-end="url(#m5F5E5A)"/>
+<path d="M1300.0,472.0 L1300.0,598.0 L950.0,598.0 L950.0,856.0" fill="none" stroke="#534AB7" stroke-width="1.6" marker-end="url(#m534AB7)"/>
+<path d="M1338.0,472.0 L1338.0,632.0" fill="none" stroke="#534AB7" stroke-width="1.6" marker-end="url(#m534AB7)"/>
+<path d="M1440.0,440.0 L1735.7,440.0 L1735.7,888.0 L1440.0,888.0" fill="none" stroke="#534AB7" stroke-width="1.6" marker-end="url(#m534AB7)"/>
+<path d="M540.0,696.0 L540.0,782.0 L910.0,782.0 L910.0,856.0" fill="none" stroke="#0F6E56" stroke-width="1.6" marker-end="url(#m0F6E56)"/>
+<path d="M420.0,664.0 L282.0,664.0 L282.0,1491.0 L810.0,1491.0" fill="none" stroke="#0F6E56" stroke-width="1.6" marker-end="url(#m0F6E56)"/>
+<path d="M1338.0,696.0 L1338.0,856.0" fill="none" stroke="#993C1D" stroke-width="1.6" marker-end="url(#m993C1D)"/>
+<path d="M1440.0,664.0 L1698.3,664.0 L1698.3,1061.0 L1635.0,1061.0" fill="none" stroke="#993C1D" stroke-width="1.6" marker-end="url(#m993C1D)"/>
+<path d="M810.0,888.0 L338.0,888.0 L338.0,1469.0 L810.0,1469.0" fill="none" stroke="#5F5E5A" stroke-width="1.6" marker-end="url(#m5F5E5A)"/>
+<path d="M1300.0,696.0 L1300.0,742.0 L1096.5,742.0 L1096.5,1334.0 L890.0,1334.0 L890.0,1448.0" fill="none" stroke="#993C1D" stroke-width="1.6" marker-end="url(#m993C1D)"/>
+<path d="M1300.0,920.0 L1300.0,1006.0 L1125.0,1006.0 L1125.0,1374.0 L930.0,1374.0 L930.0,1448.0" fill="none" stroke="#5F5E5A" stroke-width="1.6" marker-end="url(#m5F5E5A)"/>
+<path d="M1419.0,920.0 L1419.0,1040.0" fill="none" stroke="#5F5E5A" stroke-width="1.6" marker-end="url(#m5F5E5A)"/>
+<path d="M1533.0,1104.0 L1533.0,1224.0" fill="none" stroke="#5F5E5A" stroke-width="1.6" marker-end="url(#m5F5E5A)"/>
+<path d="M1495.0,1104.0 L1495.0,1190.0 L1153.5,1190.0 L1153.5,1414.0 L970.0,1414.0 L970.0,1448.0" fill="none" stroke="#5F5E5A" stroke-width="1.6" marker-end="url(#m5F5E5A)"/>
+<path d="M930.0,1512.0 L930.0,1592.0" fill="none" stroke="#5F5E5A" stroke-width="1.6" marker-end="url(#m5F5E5A)"/>
 <circle cx="405.0" cy="72.0" r="8.5" fill="#5F5E5A" stroke="#fff" stroke-width="1.5"/><text x="405.0" y="75.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">1</text>
 <circle cx="930.0" cy="263.0" r="8.5" fill="#185FA5" stroke="#fff" stroke-width="1.5"/><text x="930.0" y="266.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">2</text>
 <circle cx="890.0" cy="263.0" r="8.5" fill="#185FA5" stroke="#fff" stroke-width="1.5"/><text x="890.0" y="266.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">3</text>
 <circle cx="970.0" cy="263.0" r="8.5" fill="#185FA5" stroke="#fff" stroke-width="1.5"/><text x="970.0" y="266.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">4</text>
-<circle cx="1065.0" cy="205.0" r="8.5" fill="#185FA5" stroke="#fff" stroke-width="1.5"/><text x="1065.0" y="208.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">5</text>
-<circle cx="1065.0" cy="227.0" r="8.5" fill="#185FA5" stroke="#fff" stroke-width="1.5"/><text x="1065.0" y="230.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">6</text>
-<circle cx="540.0" cy="487.0" r="8.5" fill="#5F5E5A" stroke="#fff" stroke-width="1.5"/><text x="540.0" y="490.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">7</text>
-<circle cx="1280.0" cy="487.0" r="8.5" fill="#534AB7" stroke="#fff" stroke-width="1.5"/><text x="1280.0" y="490.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">8</text>
-<circle cx="1358.0" cy="487.0" r="8.5" fill="#534AB7" stroke="#fff" stroke-width="1.5"/><text x="1358.0" y="490.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">9</text>
-<circle cx="1320.0" cy="487.0" r="8.5" fill="#534AB7" stroke="#fff" stroke-width="1.5"/><text x="1320.0" y="490.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">10</text>
-<circle cx="540.0" cy="751.0" r="8.5" fill="#0F6E56" stroke="#fff" stroke-width="1.5"/><text x="540.0" y="754.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">11</text>
-<circle cx="405.0" cy="704.0" r="8.5" fill="#0F6E56" stroke="#fff" stroke-width="1.5"/><text x="405.0" y="707.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">12</text>
-<circle cx="1338.0" cy="751.0" r="8.5" fill="#993C1D" stroke="#fff" stroke-width="1.5"/><text x="1338.0" y="754.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">13</text>
-<circle cx="1455.0" cy="715.0" r="8.5" fill="#993C1D" stroke="#fff" stroke-width="1.5"/><text x="1455.0" y="718.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">14</text>
-<circle cx="795.0" cy="928.0" r="8.5" fill="#5F5E5A" stroke="#fff" stroke-width="1.5"/><text x="795.0" y="931.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">15</text>
-<circle cx="1455.0" cy="693.0" r="8.5" fill="#993C1D" stroke="#fff" stroke-width="1.5"/><text x="1455.0" y="696.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">16</text>
-<circle cx="1300.0" cy="975.0" r="8.5" fill="#5F5E5A" stroke="#fff" stroke-width="1.5"/><text x="1300.0" y="978.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">17</text>
-<circle cx="1419.0" cy="975.0" r="8.5" fill="#5F5E5A" stroke="#fff" stroke-width="1.5"/><text x="1419.0" y="978.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">18</text>
-<circle cx="1515.0" cy="1159.0" r="8.5" fill="#5F5E5A" stroke="#fff" stroke-width="1.5"/><text x="1515.0" y="1162.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">19</text>
-<circle cx="930.0" cy="1303.0" r="8.5" fill="#5F5E5A" stroke="#fff" stroke-width="1.5"/><text x="930.0" y="1306.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">20</text>
+<circle cx="1065.0" cy="194.0" r="8.5" fill="#185FA5" stroke="#fff" stroke-width="1.5"/><text x="1065.0" y="197.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">5</text>
+<circle cx="1065.0" cy="238.0" r="8.5" fill="#185FA5" stroke="#fff" stroke-width="1.5"/><text x="1065.0" y="241.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">6</text>
+<circle cx="1065.0" cy="216.0" r="8.5" fill="#185FA5" stroke="#fff" stroke-width="1.5"/><text x="1065.0" y="219.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">7</text>
+<circle cx="540.0" cy="487.0" r="8.5" fill="#5F5E5A" stroke="#fff" stroke-width="1.5"/><text x="540.0" y="490.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">8</text>
+<circle cx="1300.0" cy="487.0" r="8.5" fill="#534AB7" stroke="#fff" stroke-width="1.5"/><text x="1300.0" y="490.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">9</text>
+<circle cx="1338.0" cy="487.0" r="8.5" fill="#534AB7" stroke="#fff" stroke-width="1.5"/><text x="1338.0" y="490.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">10</text>
+<circle cx="1455.0" cy="440.0" r="8.5" fill="#534AB7" stroke="#fff" stroke-width="1.5"/><text x="1455.0" y="443.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">11</text>
+<circle cx="540.0" cy="711.0" r="8.5" fill="#0F6E56" stroke="#fff" stroke-width="1.5"/><text x="540.0" y="714.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">12</text>
+<circle cx="405.0" cy="664.0" r="8.5" fill="#0F6E56" stroke="#fff" stroke-width="1.5"/><text x="405.0" y="667.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">13</text>
+<circle cx="1338.0" cy="711.0" r="8.5" fill="#993C1D" stroke="#fff" stroke-width="1.5"/><text x="1338.0" y="714.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">14</text>
+<circle cx="1455.0" cy="664.0" r="8.5" fill="#993C1D" stroke="#fff" stroke-width="1.5"/><text x="1455.0" y="667.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">15</text>
+<circle cx="795.0" cy="888.0" r="8.5" fill="#5F5E5A" stroke="#fff" stroke-width="1.5"/><text x="795.0" y="891.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">16</text>
+<circle cx="1300.0" cy="711.0" r="8.5" fill="#993C1D" stroke="#fff" stroke-width="1.5"/><text x="1300.0" y="714.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">17</text>
+<circle cx="1300.0" cy="935.0" r="8.5" fill="#5F5E5A" stroke="#fff" stroke-width="1.5"/><text x="1300.0" y="938.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">18</text>
+<circle cx="1419.0" cy="935.0" r="8.5" fill="#5F5E5A" stroke="#fff" stroke-width="1.5"/><text x="1419.0" y="938.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">19</text>
+<circle cx="1533.0" cy="1119.0" r="8.5" fill="#5F5E5A" stroke="#fff" stroke-width="1.5"/><text x="1533.0" y="1122.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">20</text>
+<circle cx="1495.0" cy="1119.0" r="8.5" fill="#5F5E5A" stroke="#fff" stroke-width="1.5"/><text x="1495.0" y="1122.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">21</text>
+<circle cx="930.0" cy="1527.0" r="8.5" fill="#5F5E5A" stroke="#fff" stroke-width="1.5"/><text x="930.0" y="1530.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">22</text>
 <text x="243.0" y="419.0" font-size="11" fill="#2C2C2A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">Запрашивает GET /health</text>
 <text x="243.0" y="432.0" font-size="10" font-weight="bold" fill="#5F5E5A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">[JSON/HTTP]</text>
-<text x="922.0" y="328.0" font-size="11" fill="#2C2C2A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="end">Загружает конфиг из env</text>
-<text x="922.0" y="341.0" font-size="10" font-weight="bold" fill="#185FA5" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="end">[Go/in-process]</text>
-<text x="629.0" y="273.0" font-size="11" fill="#2C2C2A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">Запускает и гасит сервер</text>
-<text x="629.0" y="286.0" font-size="10" font-weight="bold" fill="#185FA5" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">[Go/in-process]</text>
+<text x="922.0" y="352.0" font-size="11" fill="#2C2C2A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="end">Загружает конфиг из env</text>
+<text x="922.0" y="365.0" font-size="10" font-weight="bold" fill="#185FA5" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="end">[Go/in-process]</text>
+<text x="629.0" y="313.0" font-size="11" fill="#2C2C2A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">Запускает и гасит сервер</text>
+<text x="629.0" y="326.0" font-size="10" font-weight="bold" fill="#185FA5" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">[Go/in-process]</text>
 <text x="1051.0" y="353.0" font-size="11" fill="#2C2C2A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">Запускает сценарий сервиса</text>
 <text x="1051.0" y="366.0" font-size="10" font-weight="bold" fill="#185FA5" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">[Go/in-process]</text>
-<text x="1355.0" y="184.0" font-size="11" fill="#2C2C2A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">Создаёт producer и readers</text>
-<text x="1355.0" y="197.0" font-size="10" font-weight="bold" fill="#185FA5" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">[Go/in-process]</text>
-<text x="1307.0" y="242.0" font-size="11" fill="#2C2C2A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">Создаёт обработчик и guard</text>
-<text x="1307.0" y="255.0" font-size="10" font-weight="bold" fill="#185FA5" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">[Go/in-process]</text>
-<text x="548.0" y="568.0" font-size="11" fill="#2C2C2A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">Агрегирует статус</text>
-<text x="548.0" y="581.0" font-size="10" font-weight="bold" fill="#5F5E5A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">[Go/in-process]</text>
-<text x="1047.0" y="577.0" font-size="11" fill="#2C2C2A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">Регистрирует сервис</text>
-<text x="1047.0" y="590.0" font-size="10" font-weight="bold" fill="#534AB7" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">[Go/in-process]</text>
-<text x="1366.0" y="568.0" font-size="11" fill="#2C2C2A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">Запускает после REGISTERED</text>
-<text x="1366.0" y="581.0" font-size="10" font-weight="bold" fill="#534AB7" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">[Go/in-process]</text>
-<text x="1292.0" y="838.0" font-size="11" fill="#2C2C2A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="end">Запускает после REGISTERED</text>
-<text x="1292.0" y="851.0" font-size="10" font-weight="bold" fill="#534AB7" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="end">[Go/in-process]</text>
-<text x="629.0" y="801.0" font-size="11" fill="#2C2C2A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">Проверяет статус регистрации</text>
-<text x="629.0" y="814.0" font-size="10" font-weight="bold" fill="#0F6E56" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">[Go/in-process]</text>
-<text x="459.0" y="1282.0" font-size="11" fill="#2C2C2A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">Проверяет liveness Kafka</text>
-<text x="459.0" y="1295.0" font-size="10" font-weight="bold" fill="#0F6E56" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">[Go/in-process]</text>
-<text x="1346.0" y="816.0" font-size="11" fill="#2C2C2A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">Читает счётчики свечей</text>
-<text x="1346.0" y="829.0" font-size="10" font-weight="bold" fill="#993C1D" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">[Go/in-process]</text>
-<text x="1481.0" y="730.0" font-size="11" fill="#2C2C2A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">Читает счётчик рекомендаций</text>
-<text x="1481.0" y="743.0" font-size="10" font-weight="bold" fill="#993C1D" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">[Go/in-process]</text>
-<text x="475.0" y="907.0" font-size="11" fill="#2C2C2A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">Шлёт запрос, читает результат</text>
-<text x="475.0" y="920.0" font-size="10" font-weight="bold" fill="#5F5E5A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">[Go/in-process]</text>
-<text x="1323.0" y="1224.0" font-size="11" fill="#2C2C2A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">Публикует heartbeat каждые 5 с</text>
-<text x="1323.0" y="1237.0" font-size="10" font-weight="bold" fill="#993C1D" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">[Go/in-process]</text>
-<text x="1023.0" y="985.0" font-size="11" fill="#2C2C2A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">Читает и коммитит свечи</text>
-<text x="1023.0" y="998.0" font-size="10" font-weight="bold" fill="#5F5E5A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">[Go/in-process]</text>
-<text x="1427.0" y="1016.0" font-size="11" fill="#2C2C2A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">Передаёт валидную свечу</text>
-<text x="1427.0" y="1029.0" font-size="10" font-weight="bold" fill="#5F5E5A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">[Go/in-process]</text>
-<text x="1159.0" y="1169.0" font-size="11" fill="#2C2C2A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">Публикует рекомендацию</text>
-<text x="1159.0" y="1182.0" font-size="10" font-weight="bold" fill="#5F5E5A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">[Go/in-process]</text>
-<text x="938.0" y="1336.0" font-size="11" fill="#2C2C2A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">Пишет и читает топики</text>
-<text x="938.0" y="1349.0" font-size="10" font-weight="bold" fill="#5F5E5A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">[JSON/Kafka]</text>
+<text x="1355.0" y="173.0" font-size="11" fill="#2C2C2A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">Создаёт producer и readers</text>
+<text x="1355.0" y="186.0" font-size="10" font-weight="bold" fill="#185FA5" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">[Go/in-process]</text>
+<text x="1315.0" y="253.0" font-size="11" fill="#2C2C2A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">Создаёт обработчик и guards</text>
+<text x="1315.0" y="266.0" font-size="10" font-weight="bold" fill="#185FA5" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">[Go/in-process]</text>
+<text x="1802.3" y="1200.0" font-size="11" fill="#2C2C2A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="end">Создаёт стратегию из VWAP_*</text>
+<text x="1802.3" y="1213.0" font-size="10" font-weight="bold" fill="#185FA5" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="end">[Go/in-process]</text>
+<text x="548.0" y="552.0" font-size="11" fill="#2C2C2A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">Агрегирует статус</text>
+<text x="548.0" y="565.0" font-size="10" font-weight="bold" fill="#5F5E5A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">[Go/in-process]</text>
+<text x="1055.0" y="577.0" font-size="11" fill="#2C2C2A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">Регистрирует сервис</text>
+<text x="1055.0" y="590.0" font-size="10" font-weight="bold" fill="#534AB7" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">[Go/in-process]</text>
+<text x="1346.0" y="552.0" font-size="11" fill="#2C2C2A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">Запускает после REGISTERED</text>
+<text x="1346.0" y="565.0" font-size="10" font-weight="bold" fill="#534AB7" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">[Go/in-process]</text>
+<text x="1497.0" y="419.0" font-size="11" fill="#2C2C2A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">Запускает после REGISTERED</text>
+<text x="1497.0" y="432.0" font-size="10" font-weight="bold" fill="#534AB7" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">[Go/in-process]</text>
+<text x="629.0" y="761.0" font-size="11" fill="#2C2C2A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">Проверяет статус регистрации</text>
+<text x="629.0" y="774.0" font-size="10" font-weight="bold" fill="#0F6E56" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">[Go/in-process]</text>
+<text x="459.0" y="1506.0" font-size="11" fill="#2C2C2A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">Проверяет liveness Kafka</text>
+<text x="459.0" y="1519.0" font-size="10" font-weight="bold" fill="#0F6E56" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">[Go/in-process]</text>
+<text x="1346.0" y="776.0" font-size="11" fill="#2C2C2A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">Читает счётчики свечей</text>
+<text x="1346.0" y="789.0" font-size="10" font-weight="bold" fill="#993C1D" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">[Go/in-process]</text>
+<text x="1473.0" y="643.0" font-size="11" fill="#2C2C2A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">Читает счётчик рекомендаций</text>
+<text x="1473.0" y="656.0" font-size="10" font-weight="bold" fill="#993C1D" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">[Go/in-process]</text>
+<text x="475.0" y="867.0" font-size="11" fill="#2C2C2A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">Шлёт запрос, читает результат</text>
+<text x="475.0" y="880.0" font-size="10" font-weight="bold" fill="#5F5E5A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">[Go/in-process]</text>
+<text x="1088.5" y="1038.0" font-size="11" fill="#2C2C2A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="end">Публикует heartbeat каждые 5 с</text>
+<text x="1088.5" y="1051.0" font-size="10" font-weight="bold" fill="#993C1D" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="end">[Go/in-process]</text>
+<text x="947.0" y="1353.0" font-size="11" fill="#2C2C2A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">Читает и коммитит свечи</text>
+<text x="947.0" y="1366.0" font-size="10" font-weight="bold" fill="#5F5E5A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">[Go/in-process]</text>
+<text x="1427.0" y="976.0" font-size="11" fill="#2C2C2A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">Передаёт валидную свечу</text>
+<text x="1427.0" y="989.0" font-size="10" font-weight="bold" fill="#5F5E5A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">[Go/in-process]</text>
+<text x="1541.0" y="1160.0" font-size="11" fill="#2C2C2A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">Запрашивает решение, ведёт окно</text>
+<text x="1541.0" y="1173.0" font-size="10" font-weight="bold" fill="#5F5E5A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">[Go/in-process]</text>
+<text x="1250.5" y="1169.0" font-size="11" fill="#2C2C2A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">Публикует рекомендацию</text>
+<text x="1250.5" y="1182.0" font-size="10" font-weight="bold" fill="#5F5E5A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">[Go/in-process]</text>
+<text x="938.0" y="1560.0" font-size="11" fill="#2C2C2A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">Пишет и читает топики</text>
+<text x="938.0" y="1573.0" font-size="10" font-weight="bold" fill="#5F5E5A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">[JSON/Kafka]</text>
 </g>
-<rect x="30.0" y="1549" width="22" height="14" rx="7" fill="#FBEAF0" stroke="#993556"/><text x="59.0" y="1560" font-size="11.5" fill="#444441">Пользователь</text>
-<rect x="161.7" y="1549" width="22" height="14" rx="3" fill="#E6F1FB" stroke="#185FA5"/><text x="190.7" y="1560" font-size="11.5" fill="#444441">Наш сервис</text>
-<rect x="280.2" y="1549" width="22" height="14" rx="3" fill="#F1EFE8" stroke="#5F5E5A" stroke-dasharray="4 3"/><text x="309.2" y="1560" font-size="11.5" fill="#444441">Внешняя система</text>
-<text x="441.5" y="1560" font-size="11.5" fill="#444441">Цвет стрелки — кто вызывает:</text>
-<line x1="639.1" y1="1556" x2="661.1" y2="1556" stroke="#185FA5" stroke-width="2.5"/><text x="667.1" y="1560" font-size="11.5" fill="#444441">main</text>
-<line x1="709.3" y1="1556" x2="731.3" y2="1556" stroke="#534AB7" stroke-width="2.5"/><text x="737.3" y="1560" font-size="11.5" fill="#444441">Application</text>
-<line x1="825.4" y1="1556" x2="847.4" y2="1556" stroke="#0F6E56" stroke-width="2.5"/><text x="853.4" y="1560" font-size="11.5" fill="#444441">Health Registry</text>
-<line x1="967.7" y1="1556" x2="989.7" y2="1556" stroke="#993C1D" stroke-width="2.5"/><text x="995.7" y="1560" font-size="11.5" fill="#444441">Heartbeat</text>
-<line x1="1070.7" y1="1556" x2="1092.7" y2="1556" stroke="#5F5E5A" stroke-width="2.5"/><text x="1098.7" y="1560" font-size="11.5" fill="#444441">остальные</text>
-<text x="30" y="1608" font-size="14" font-weight="bold" fill="#2C2C2A">Связи</text><line x1="30" y1="1618" x2="2872" y2="1618" stroke="#B4B2A9"/>
-<text x="30" y="1636" font-size="11" fill="#5F5E5A">№</text>
-<text x="70" y="1636" font-size="11" fill="#5F5E5A">Кто вызывает → кого</text>
-<text x="425" y="1636" font-size="11" fill="#5F5E5A">Что делает</text>
-<text x="2678" y="1636" font-size="11" fill="#5F5E5A">Протокол</text>
-<circle cx="38" cy="1654" r="8.5" fill="#5F5E5A"/><text x="38" y="1657.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">1</text>
-<text x="70" y="1658" font-size="12" font-weight="bold" fill="#2C2C2A">Студент-оператор → HTTP-сервер</text><text x="425" y="1658" font-size="12" fill="#2C2C2A">Получает агрегированный статус сервиса и его компонентов</text><text x="2678" y="1658" font-size="11" fill="#5F5E5A">HTTP, GET /health</text>
-<circle cx="38" cy="1678" r="8.5" fill="#185FA5"/><text x="38" y="1681.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">2</text>
-<text x="70" y="1682" font-size="12" font-weight="bold" fill="#2C2C2A">main → Config</text><text x="425" y="1682" font-size="12" fill="#2C2C2A">config.Load читает PORT, Kafka- и account-переменные</text><text x="2678" y="1682" font-size="11" fill="#5F5E5A">Go/in-process</text>
-<circle cx="38" cy="1702" r="8.5" fill="#185FA5"/><text x="38" y="1705.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">3</text>
-<text x="70" y="1706" font-size="12" font-weight="bold" fill="#2C2C2A">main → HTTP-сервер</text><text x="425" y="1706" font-size="12" fill="#2C2C2A">ListenAndServe при старте, Shutdown с таймаутом 10 с по SIGINT/SIGTERM</text><text x="2678" y="1706" font-size="11" fill="#5F5E5A">Go/in-process</text>
-<circle cx="38" cy="1726" r="8.5" fill="#185FA5"/><text x="38" y="1729.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">4</text>
-<text x="70" y="1730" font-size="12" font-weight="bold" fill="#2C2C2A">main → Application</text><text x="425" y="1730" font-size="12" fill="#2C2C2A">Собирает app.Service с Registrar и Runner&#x27;ами и вызывает Run</text><text x="2678" y="1730" font-size="11" fill="#5F5E5A">Go/in-process</text>
-<circle cx="38" cy="1750" r="8.5" fill="#185FA5"/><text x="38" y="1753.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">5</text>
-<text x="70" y="1754" font-size="12" font-weight="bold" fill="#2C2C2A">main → Kafka Connector</text><text x="425" y="1754" font-size="12" fill="#2C2C2A">Dialer и Transport с SASL SCRAM, producer, readers регистрации и свечей; закрывает их при остановке</text><text x="2678" y="1754" font-size="11" fill="#5F5E5A">Go/in-process</text>
-<circle cx="38" cy="1774" r="8.5" fill="#185FA5"/><text x="38" y="1777.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">6</text>
-<text x="70" y="1778" font-size="12" font-weight="bold" fill="#2C2C2A">main → Freshness Guard + Handler</text><text x="425" y="1778" font-size="12" fill="#2C2C2A">strategy.Handler с HoldStrategy, producer, identity и топиком TOPIC_RECOMMENDATION_CREATED, обёрнутый в strategy.FreshnessGuard с порогом RECOMMENDATION_MAX_CANDLE_AGE; в Candle Consumer передаётся guard, в Heartbeat как источник счётчика — сам Handler</text><text x="2678" y="1778" font-size="11" fill="#5F5E5A">Go/in-process</text>
-<circle cx="38" cy="1798" r="8.5" fill="#5F5E5A"/><text x="38" y="1801.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">7</text>
-<text x="70" y="1802" font-size="12" font-weight="bold" fill="#2C2C2A">HTTP-сервер → Health Registry</text><text x="425" y="1802" font-size="12" fill="#2C2C2A">Обработчик /health вызывает Registry.Aggregate</text><text x="2678" y="1802" font-size="11" fill="#5F5E5A">Go/in-process</text>
-<circle cx="38" cy="1822" r="8.5" fill="#534AB7"/><text x="38" y="1825.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">8</text>
-<text x="70" y="1826" font-size="12" font-weight="bold" fill="#2C2C2A">Application → Registration</text><text x="425" y="1826" font-size="12" fill="#2C2C2A">Registrar из main создаёт reader результата и запускает registration.Flow</text><text x="2678" y="1826" font-size="11" fill="#5F5E5A">Go/in-process</text>
-<circle cx="38" cy="1846" r="8.5" fill="#534AB7"/><text x="38" y="1849.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">9</text>
-<text x="70" y="1850" font-size="12" font-weight="bold" fill="#2C2C2A">Application → Heartbeat</text><text x="425" y="1850" font-size="12" fill="#2C2C2A">Runner стартует только при статусе REGISTERED</text><text x="2678" y="1850" font-size="11" fill="#5F5E5A">Go/in-process</text>
-<circle cx="38" cy="1870" r="8.5" fill="#534AB7"/><text x="38" y="1873.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">10</text>
-<text x="70" y="1874" font-size="12" font-weight="bold" fill="#2C2C2A">Application → Candle Consumer</text><text x="425" y="1874" font-size="12" fill="#2C2C2A">Runner стартует только при статусе REGISTERED: создаёт reader свечей и цикл Consumer</text><text x="2678" y="1874" font-size="11" fill="#5F5E5A">Go/in-process</text>
-<circle cx="38" cy="1894" r="8.5" fill="#0F6E56"/><text x="38" y="1897.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">11</text>
-<text x="70" y="1898" font-size="12" font-weight="bold" fill="#2C2C2A">Health Registry → Registration</text><text x="425" y="1898" font-size="12" fill="#2C2C2A">Checker registration: REGISTERED, отказ или ожидание</text><text x="2678" y="1898" font-size="11" fill="#5F5E5A">Go/in-process</text>
-<circle cx="38" cy="1918" r="8.5" fill="#0F6E56"/><text x="38" y="1921.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">12</text>
-<text x="70" y="1922" font-size="12" font-weight="bold" fill="#2C2C2A">Health Registry → Kafka Connector</text><text x="425" y="1922" font-size="12" fill="#2C2C2A">Checker&#x27;ы kafka-producer, registration-reader, candle-reader</text><text x="2678" y="1922" font-size="11" fill="#5F5E5A">Go/in-process</text>
-<circle cx="38" cy="1942" r="8.5" fill="#993C1D"/><text x="38" y="1945.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">13</text>
-<text x="70" y="1946" font-size="12" font-weight="bold" fill="#2C2C2A">Heartbeat → Candle Consumer</text><text x="425" y="1946" font-size="12" fill="#2C2C2A">ProcessedCandles и LastProcessedSequenceNumber из candles.Stats</text><text x="2678" y="1946" font-size="11" fill="#5F5E5A">Go/in-process</text>
-<circle cx="38" cy="1966" r="8.5" fill="#993C1D"/><text x="38" y="1969.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">14</text>
-<text x="70" y="1970" font-size="12" font-weight="bold" fill="#2C2C2A">Heartbeat → Freshness Guard + Handler</text><text x="425" y="1970" font-size="12" fill="#2C2C2A">PublishedRecommendations попадает в поле publishedRecommendations heartbeat</text><text x="2678" y="1970" font-size="11" fill="#5F5E5A">Go/in-process</text>
-<circle cx="38" cy="1990" r="8.5" fill="#5F5E5A"/><text x="38" y="1993.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">15</text>
-<text x="70" y="1994" font-size="12" font-weight="bold" fill="#2C2C2A">Registration → Kafka Connector</text><text x="425" y="1994" font-size="12" fill="#2C2C2A">Produce в account.registration.request; Fetch и Commit из account.registration.result</text><text x="2678" y="1994" font-size="11" fill="#5F5E5A">Go/in-process</text>
-<circle cx="38" cy="2014" r="8.5" fill="#993C1D"/><text x="38" y="2017.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">16</text>
-<text x="70" y="2018" font-size="12" font-weight="bold" fill="#2C2C2A">Heartbeat → Kafka Connector</text><text x="425" y="2018" font-size="12" fill="#2C2C2A">Produce в account.service.heartbeat</text><text x="2678" y="2018" font-size="11" fill="#5F5E5A">Go/in-process</text>
-<circle cx="38" cy="2038" r="8.5" fill="#5F5E5A"/><text x="38" y="2041.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">17</text>
-<text x="70" y="2042" font-size="12" font-weight="bold" fill="#2C2C2A">Candle Consumer → Kafka Connector</text><text x="425" y="2042" font-size="12" fill="#2C2C2A">Fetch и Commit из CANDLE_TOPIC (market.candle.closed); сообщения, не прошедшие проверку конверта и полей свечи, пропускаются с commit</text><text x="2678" y="2042" font-size="11" fill="#5F5E5A">Go/in-process</text>
-<circle cx="38" cy="2062" r="8.5" fill="#5F5E5A"/><text x="38" y="2065.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">18</text>
-<text x="70" y="2066" font-size="12" font-weight="bold" fill="#2C2C2A">Candle Consumer → Freshness Guard + Handler</text><text x="425" y="2066" font-size="12" fill="#2C2C2A">HandleCandle вызывается для каждой свечи, прошедшей проверку, и попадает в FreshnessGuard: возраст (now - occurredAt конверта) строго больше RECOMMENDATION_MAX_CANDLE_AGE (по умолчанию 20 с, 0 отключает проверку) — WARN и пропуск без публикации, commit выполняется; иначе вызов Handler, ошибка которого не даёт сделать commit</text><text x="2678" y="2066" font-size="11" fill="#5F5E5A">Go/in-process</text>
-<circle cx="38" cy="2086" r="8.5" fill="#5F5E5A"/><text x="38" y="2089.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">19</text>
-<text x="70" y="2090" font-size="12" font-weight="bold" fill="#2C2C2A">Freshness Guard + Handler → Kafka Connector</text><text x="425" y="2090" font-size="12" fill="#2C2C2A">Produce в TOPIC_RECOMMENDATION_CREATED (strategy.recommendation.created) с ключом Kafka = eventId свечи; HoldStrategy на каждую свежую валидную свечу выдаёт HOLD, confidence 0, quantity 0; для устаревшей свечи (отсечённой FreshnessGuard) публикации нет</text><text x="2678" y="2090" font-size="11" fill="#5F5E5A">Go/in-process</text>
-<circle cx="38" cy="2110" r="8.5" fill="#5F5E5A"/><text x="38" y="2113.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">20</text>
-<text x="70" y="2114" font-size="12" font-weight="bold" fill="#2C2C2A">Kafka Connector → Платформа omsu.7bits.it</text><text x="425" y="2114" font-size="12" fill="#2C2C2A">Producer и consumer groups с ручным commit, retry с backoff</text><text x="2678" y="2114" font-size="11" fill="#5F5E5A">Kafka, SASL_SSL + SCRAM-SHA-256</text>
+<rect x="30.0" y="1773" width="22" height="14" rx="7" fill="#FBEAF0" stroke="#993556"/><text x="59.0" y="1784" font-size="11.5" fill="#444441">Пользователь</text>
+<rect x="161.7" y="1773" width="22" height="14" rx="3" fill="#E6F1FB" stroke="#185FA5"/><text x="190.7" y="1784" font-size="11.5" fill="#444441">Наш сервис</text>
+<rect x="280.2" y="1773" width="22" height="14" rx="3" fill="#F1EFE8" stroke="#5F5E5A" stroke-dasharray="4 3"/><text x="309.2" y="1784" font-size="11.5" fill="#444441">Внешняя система</text>
+<text x="441.5" y="1784" font-size="11.5" fill="#444441">Цвет стрелки — кто вызывает:</text>
+<line x1="639.1" y1="1780" x2="661.1" y2="1780" stroke="#185FA5" stroke-width="2.5"/><text x="667.1" y="1784" font-size="11.5" fill="#444441">main</text>
+<line x1="709.3" y1="1780" x2="731.3" y2="1780" stroke="#534AB7" stroke-width="2.5"/><text x="737.3" y="1784" font-size="11.5" fill="#444441">Application</text>
+<line x1="825.4" y1="1780" x2="847.4" y2="1780" stroke="#0F6E56" stroke-width="2.5"/><text x="853.4" y="1784" font-size="11.5" fill="#444441">Health Registry</text>
+<line x1="967.7" y1="1780" x2="989.7" y2="1780" stroke="#993C1D" stroke-width="2.5"/><text x="995.7" y="1784" font-size="11.5" fill="#444441">Heartbeat</text>
+<line x1="1070.7" y1="1780" x2="1092.7" y2="1780" stroke="#5F5E5A" stroke-width="2.5"/><text x="1098.7" y="1784" font-size="11.5" fill="#444441">остальные</text>
+<text x="30" y="1832" font-size="14" font-weight="bold" fill="#2C2C2A">Связи</text><line x1="30" y1="1842" x2="3164" y2="1842" stroke="#B4B2A9"/>
+<text x="30" y="1860" font-size="11" fill="#5F5E5A">№</text>
+<text x="70" y="1860" font-size="11" fill="#5F5E5A">Кто вызывает → кого</text>
+<text x="478" y="1860" font-size="11" fill="#5F5E5A">Что делает</text>
+<text x="2970" y="1860" font-size="11" fill="#5F5E5A">Протокол</text>
+<circle cx="38" cy="1878" r="8.5" fill="#5F5E5A"/><text x="38" y="1881.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">1</text>
+<text x="70" y="1882" font-size="12" font-weight="bold" fill="#2C2C2A">Студент-оператор → HTTP-сервер</text><text x="478" y="1882" font-size="12" fill="#2C2C2A">Получает агрегированный статус сервиса и его компонентов</text><text x="2970" y="1882" font-size="11" fill="#5F5E5A">HTTP, GET /health</text>
+<circle cx="38" cy="1902" r="8.5" fill="#185FA5"/><text x="38" y="1905.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">2</text>
+<text x="70" y="1906" font-size="12" font-weight="bold" fill="#2C2C2A">main → Config</text><text x="478" y="1906" font-size="12" fill="#2C2C2A">config.Load читает PORT, Kafka- и account-переменные и параметры стратегии VWAP_*</text><text x="2970" y="1906" font-size="11" fill="#5F5E5A">Go/in-process</text>
+<circle cx="38" cy="1926" r="8.5" fill="#185FA5"/><text x="38" y="1929.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">3</text>
+<text x="70" y="1930" font-size="12" font-weight="bold" fill="#2C2C2A">main → HTTP-сервер</text><text x="478" y="1930" font-size="12" fill="#2C2C2A">ListenAndServe при старте, Shutdown с таймаутом 10 с по SIGINT/SIGTERM</text><text x="2970" y="1930" font-size="11" fill="#5F5E5A">Go/in-process</text>
+<circle cx="38" cy="1950" r="8.5" fill="#185FA5"/><text x="38" y="1953.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">4</text>
+<text x="70" y="1954" font-size="12" font-weight="bold" fill="#2C2C2A">main → Application</text><text x="478" y="1954" font-size="12" fill="#2C2C2A">Собирает app.Service с Registrar и Runner&#x27;ами и вызывает Run</text><text x="2970" y="1954" font-size="11" fill="#5F5E5A">Go/in-process</text>
+<circle cx="38" cy="1974" r="8.5" fill="#185FA5"/><text x="38" y="1977.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">5</text>
+<text x="70" y="1978" font-size="12" font-weight="bold" fill="#2C2C2A">main → Kafka Connector</text><text x="478" y="1978" font-size="12" fill="#2C2C2A">Dialer и Transport с SASL SCRAM, producer, readers регистрации и свечей; закрывает их при остановке</text><text x="2970" y="1978" font-size="11" fill="#5F5E5A">Go/in-process</text>
+<circle cx="38" cy="1998" r="8.5" fill="#185FA5"/><text x="38" y="2001.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">6</text>
+<text x="70" y="2002" font-size="12" font-weight="bold" fill="#2C2C2A">main → Strategy Handler + Guards</text><text x="478" y="2002" font-size="12" fill="#2C2C2A">strategy.Handler со стратегией, обёрнутой в strategy.ContractGuard, producer, identity и топиком TOPIC_RECOMMENDATION_CREATED; Handler обёрнут в strategy.FreshnessGuard с порогом RECOMMENDATION_MAX_CANDLE_AGE, а тот же vwap.Reversion передан в FreshnessGuard.OnStale; в Candle Consumer передаётся FreshnessGuard, в Heartbeat как источник счётчика — сам Handler</text><text x="2970" y="2002" font-size="11" fill="#5F5E5A">Go/in-process</text>
+<circle cx="38" cy="2022" r="8.5" fill="#185FA5"/><text x="38" y="2025.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">7</text>
+<text x="70" y="2026" font-size="12" font-weight="bold" fill="#2C2C2A">main → Strategy Engine (VWAP)</text><text x="478" y="2026" font-size="12" fill="#2C2C2A">newVWAPReversion собирает vwap.Params из config.VWAP (VWAP_WINDOW, VWAP_MIN_CANDLES, VWAP_ENTRY_DEVIATION, VWAP_EXIT_DEVIATION, VWAP_ENTRY_LOTS, VWAP_ALLOW_SHORT); vwap.New проверяет параметры, недопустимое сочетание останавливает сервис при старте</text><text x="2970" y="2026" font-size="11" fill="#5F5E5A">Go/in-process</text>
+<circle cx="38" cy="2046" r="8.5" fill="#5F5E5A"/><text x="38" y="2049.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">8</text>
+<text x="70" y="2050" font-size="12" font-weight="bold" fill="#2C2C2A">HTTP-сервер → Health Registry</text><text x="478" y="2050" font-size="12" fill="#2C2C2A">Обработчик /health вызывает Registry.Aggregate</text><text x="2970" y="2050" font-size="11" fill="#5F5E5A">Go/in-process</text>
+<circle cx="38" cy="2070" r="8.5" fill="#534AB7"/><text x="38" y="2073.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">9</text>
+<text x="70" y="2074" font-size="12" font-weight="bold" fill="#2C2C2A">Application → Registration</text><text x="478" y="2074" font-size="12" fill="#2C2C2A">Registrar из main создаёт reader результата и запускает registration.Flow</text><text x="2970" y="2074" font-size="11" fill="#5F5E5A">Go/in-process</text>
+<circle cx="38" cy="2094" r="8.5" fill="#534AB7"/><text x="38" y="2097.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">10</text>
+<text x="70" y="2098" font-size="12" font-weight="bold" fill="#2C2C2A">Application → Heartbeat</text><text x="478" y="2098" font-size="12" fill="#2C2C2A">Runner стартует только при статусе REGISTERED</text><text x="2970" y="2098" font-size="11" fill="#5F5E5A">Go/in-process</text>
+<circle cx="38" cy="2118" r="8.5" fill="#534AB7"/><text x="38" y="2121.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">11</text>
+<text x="70" y="2122" font-size="12" font-weight="bold" fill="#2C2C2A">Application → Candle Consumer</text><text x="478" y="2122" font-size="12" fill="#2C2C2A">Runner стартует только при статусе REGISTERED: создаёт reader свечей и цикл Consumer</text><text x="2970" y="2122" font-size="11" fill="#5F5E5A">Go/in-process</text>
+<circle cx="38" cy="2142" r="8.5" fill="#0F6E56"/><text x="38" y="2145.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">12</text>
+<text x="70" y="2146" font-size="12" font-weight="bold" fill="#2C2C2A">Health Registry → Registration</text><text x="478" y="2146" font-size="12" fill="#2C2C2A">Checker registration: REGISTERED, отказ или ожидание</text><text x="2970" y="2146" font-size="11" fill="#5F5E5A">Go/in-process</text>
+<circle cx="38" cy="2166" r="8.5" fill="#0F6E56"/><text x="38" y="2169.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">13</text>
+<text x="70" y="2170" font-size="12" font-weight="bold" fill="#2C2C2A">Health Registry → Kafka Connector</text><text x="478" y="2170" font-size="12" fill="#2C2C2A">Checker&#x27;ы kafka-producer, registration-reader, candle-reader</text><text x="2970" y="2170" font-size="11" fill="#5F5E5A">Go/in-process</text>
+<circle cx="38" cy="2190" r="8.5" fill="#993C1D"/><text x="38" y="2193.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">14</text>
+<text x="70" y="2194" font-size="12" font-weight="bold" fill="#2C2C2A">Heartbeat → Candle Consumer</text><text x="478" y="2194" font-size="12" fill="#2C2C2A">ProcessedCandles и LastProcessedSequenceNumber из candles.Stats</text><text x="2970" y="2194" font-size="11" fill="#5F5E5A">Go/in-process</text>
+<circle cx="38" cy="2214" r="8.5" fill="#993C1D"/><text x="38" y="2217.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">15</text>
+<text x="70" y="2218" font-size="12" font-weight="bold" fill="#2C2C2A">Heartbeat → Strategy Handler + Guards</text><text x="478" y="2218" font-size="12" fill="#2C2C2A">PublishedRecommendations попадает в поле publishedRecommendations heartbeat</text><text x="2970" y="2218" font-size="11" fill="#5F5E5A">Go/in-process</text>
+<circle cx="38" cy="2238" r="8.5" fill="#5F5E5A"/><text x="38" y="2241.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">16</text>
+<text x="70" y="2242" font-size="12" font-weight="bold" fill="#2C2C2A">Registration → Kafka Connector</text><text x="478" y="2242" font-size="12" fill="#2C2C2A">Produce в account.registration.request; Fetch и Commit из account.registration.result</text><text x="2970" y="2242" font-size="11" fill="#5F5E5A">Go/in-process</text>
+<circle cx="38" cy="2262" r="8.5" fill="#993C1D"/><text x="38" y="2265.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">17</text>
+<text x="70" y="2266" font-size="12" font-weight="bold" fill="#2C2C2A">Heartbeat → Kafka Connector</text><text x="478" y="2266" font-size="12" fill="#2C2C2A">Produce в account.service.heartbeat</text><text x="2970" y="2266" font-size="11" fill="#5F5E5A">Go/in-process</text>
+<circle cx="38" cy="2286" r="8.5" fill="#5F5E5A"/><text x="38" y="2289.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">18</text>
+<text x="70" y="2290" font-size="12" font-weight="bold" fill="#2C2C2A">Candle Consumer → Kafka Connector</text><text x="478" y="2290" font-size="12" fill="#2C2C2A">Fetch и Commit из CANDLE_TOPIC (market.candle.closed); сообщения, не прошедшие проверку конверта и полей свечи, пропускаются с commit</text><text x="2970" y="2290" font-size="11" fill="#5F5E5A">Go/in-process</text>
+<circle cx="38" cy="2310" r="8.5" fill="#5F5E5A"/><text x="38" y="2313.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">19</text>
+<text x="70" y="2314" font-size="12" font-weight="bold" fill="#2C2C2A">Candle Consumer → Strategy Handler + Guards</text><text x="478" y="2314" font-size="12" fill="#2C2C2A">HandleCandle вызывается для каждой свечи, прошедшей проверку, и попадает в FreshnessGuard: возраст (now - occurredAt конверта) строго больше RECOMMENDATION_MAX_CANDLE_AGE (по умолчанию 20 с, 0 отключает проверку) — WARN, окно стратегии обновляется (Observe), публикации нет, commit выполняется; иначе вызов Handler, ошибка которого не даёт сделать commit</text><text x="2970" y="2314" font-size="11" fill="#5F5E5A">Go/in-process</text>
+<circle cx="38" cy="2334" r="8.5" fill="#5F5E5A"/><text x="38" y="2337.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">20</text>
+<text x="70" y="2338" font-size="12" font-weight="bold" fill="#2C2C2A">Strategy Handler + Guards → Strategy Engine (VWAP)</text><text x="478" y="2338" font-size="12" fill="#2C2C2A">Handler вызывает Decide через strategy.ContractGuard: тот проверяет решение (signal, confidence от 0 до 1, лоты, dataQuality, reason, числа в metadata), перехватывает panic и негодное решение заменяет на HOLD с DEGRADED; FreshnessGuard для устаревшей свечи вызывает Observe: окно обновляется, решение не берётся и рекомендация не публикуется</text><text x="2970" y="2338" font-size="11" fill="#5F5E5A">Go/in-process</text>
+<circle cx="38" cy="2358" r="8.5" fill="#5F5E5A"/><text x="38" y="2361.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">21</text>
+<text x="70" y="2362" font-size="12" font-weight="bold" fill="#2C2C2A">Strategy Handler + Guards → Kafka Connector</text><text x="478" y="2362" font-size="12" fill="#2C2C2A">Produce в TOPIC_RECOMMENDATION_CREATED (strategy.recommendation.created) с ключом Kafka = eventId свечи; на каждую свежую валидную свечу одна рекомендация с сигналом BUY, SELL или HOLD из решения стратегии; для устаревшей свечи (отсечённой FreshnessGuard) публикации нет</text><text x="2970" y="2362" font-size="11" fill="#5F5E5A">Go/in-process</text>
+<circle cx="38" cy="2382" r="8.5" fill="#5F5E5A"/><text x="38" y="2385.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">22</text>
+<text x="70" y="2386" font-size="12" font-weight="bold" fill="#2C2C2A">Kafka Connector → Платформа omsu.7bits.it</text><text x="478" y="2386" font-size="12" fill="#2C2C2A">Producer и consumer groups с ручным commit, retry с backoff</text><text x="2970" y="2386" font-size="11" fill="#5F5E5A">Kafka, SASL_SSL + SCRAM-SHA-256</text>
 </svg>

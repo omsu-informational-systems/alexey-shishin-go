@@ -2,7 +2,7 @@
   "title": "vwap-reversion — контекст",
   "level": "context",
   "lang": "ru",
-  "note": "Каждая свежая валидная свеча market.candle.closed даёт одну рекомендацию HOLD в strategy.recommendation.created (стрелка 4); устаревшие свечи пропускаются без публикации",
+  "note": "Каждая свежая валидная свеча market.candle.closed даёт рекомендацию BUY, SELL или HOLD в strategy.recommendation.created (стрелка 4); устаревшая свеча без публикации, но обновляет окно",
   "layers": [
     {"label": "Люди", "nodes": ["curator", "student"]},
     {"label": "Система", "nodes": ["service"]},
