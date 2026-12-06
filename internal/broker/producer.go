@@ -19,13 +19,14 @@ type messageWriter interface {
 }
 
 type ProducerParams struct {
-	Brokers     []string
-	Transport   *kafka.Transport
-	Logger      *slog.Logger
-	Liveness    livenessRecorder
-	MaxAttempts int
-	BackoffMin  time.Duration
-	BackoffMax  time.Duration
+	Brokers      []string
+	Transport    *kafka.Transport
+	Logger       *slog.Logger
+	Liveness     livenessRecorder
+	MaxAttempts  int
+	BackoffMin   time.Duration
+	BackoffMax   time.Duration
+	BatchTimeout time.Duration
 }
 
 type KafkaProducer struct {
@@ -38,12 +39,18 @@ type KafkaProducer struct {
 }
 
 func NewKafkaProducer(params ProducerParams) *KafkaProducer {
+	batchTimeout := params.BatchTimeout
+	if batchTimeout <= 0 {
+		batchTimeout = defaultBatchTimeout
+	}
 	writer := &kafka.Writer{
 		Addr:                   kafka.TCP(params.Brokers...),
 		Transport:              params.Transport,
 		Balancer:               &kafka.Hash{},
 		RequiredAcks:           kafka.RequireAll,
 		AllowAutoTopicCreation: false,
+		BatchSize:              1,
+		BatchTimeout:           batchTimeout,
 		ErrorLogger:            errorLogger(params.Logger, params.Liveness, "producer", ""),
 	}
 	return newKafkaProducer(writer, params.Logger, params.Liveness, params.MaxAttempts, params.BackoffMin, params.BackoffMax)

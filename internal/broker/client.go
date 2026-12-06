@@ -10,8 +10,9 @@ import (
 )
 
 const (
-	defaultMaxAttempts = 5
-	defaultDialTimeout = 10 * time.Second
+	defaultMaxAttempts  = 5
+	defaultDialTimeout  = 10 * time.Second
+	defaultBatchTimeout = 10 * time.Millisecond
 )
 
 var ErrInvalidCredentials = errors.New("broker: invalid KAFKA_USERNAME or KAFKA_PASSWORD")

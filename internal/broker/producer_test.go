@@ -108,6 +108,38 @@ func TestProduceNeverLogsSecretPayload(t *testing.T) {
 	}
 }
 
+func TestNewKafkaProducerFlushesEachMessageWithoutDefaultBatchDelay(t *testing.T) {
+	p := NewKafkaProducer(ProducerParams{
+		Brokers:      []string{"broker:9092"},
+		BatchTimeout: 15 * time.Millisecond,
+	})
+	t.Cleanup(func() { _ = p.Close() })
+
+	writer, ok := p.writer.(*kafka.Writer)
+	if !ok {
+		t.Fatalf("expected underlying *kafka.Writer, got %T", p.writer)
+	}
+	if writer.BatchSize != 1 {
+		t.Fatalf("expected BatchSize 1 so single messages flush immediately, got %d", writer.BatchSize)
+	}
+	if writer.BatchTimeout != 15*time.Millisecond {
+		t.Fatalf("expected configured BatchTimeout 15ms, got %s", writer.BatchTimeout)
+	}
+}
+
+func TestNewKafkaProducerUsesSubSecondBatchTimeoutByDefault(t *testing.T) {
+	p := NewKafkaProducer(ProducerParams{Brokers: []string{"broker:9092"}})
+	t.Cleanup(func() { _ = p.Close() })
+
+	writer, ok := p.writer.(*kafka.Writer)
+	if !ok {
+		t.Fatalf("expected underlying *kafka.Writer, got %T", p.writer)
+	}
+	if writer.BatchTimeout >= time.Second {
+		t.Fatalf("expected sub-second BatchTimeout to avoid the kafka-go 1s default, got %s", writer.BatchTimeout)
+	}
+}
+
 func TestProducerCloseClosesUnderlyingWriter(t *testing.T) {
 	w := &fakeWriter{}
 	p := newKafkaProducer(w, nil, nil, 5, time.Millisecond, time.Millisecond)
