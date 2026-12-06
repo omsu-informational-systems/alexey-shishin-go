@@ -3,6 +3,7 @@ package config
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func setAllRequiredEnv(t *testing.T) {
@@ -44,6 +45,22 @@ func TestLoadSucceedsWithAllRequiredVarsSet(t *testing.T) {
 	}
 	if cfg.TopicHeartbeat != defaultTopicHeartbeat {
 		t.Fatalf("expected default heartbeat topic, got %q", cfg.TopicHeartbeat)
+	}
+	if cfg.TopicRecommendationCreated != defaultTopicRecommendationCreated {
+		t.Fatalf("expected default recommendation created topic, got %q", cfg.TopicRecommendationCreated)
+	}
+}
+
+func TestLoadAllowsOverridingRecommendationCreatedTopic(t *testing.T) {
+	setAllRequiredEnv(t)
+	t.Setenv("TOPIC_RECOMMENDATION_CREATED", "custom.recommendation.created")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if cfg.TopicRecommendationCreated != "custom.recommendation.created" {
+		t.Fatalf("expected overridden topic, got %q", cfg.TopicRecommendationCreated)
 	}
 }
 
@@ -136,6 +153,70 @@ func TestLoadTreatsWhitespaceOnlyKafkaCredentialsAsMissing(t *testing.T) {
 				t.Fatalf("expected error to name %s, got %q", name, err.Error())
 			}
 		})
+	}
+}
+
+func TestLoadDefaultsRecommendationMaxCandleAgeTo20Seconds(t *testing.T) {
+	setAllRequiredEnv(t)
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if cfg.RecommendationMaxCandleAge != 20*time.Second {
+		t.Fatalf("expected default 20s, got %v", cfg.RecommendationMaxCandleAge)
+	}
+}
+
+func TestLoadAllowsOverridingRecommendationMaxCandleAge(t *testing.T) {
+	setAllRequiredEnv(t)
+	t.Setenv("RECOMMENDATION_MAX_CANDLE_AGE", "45s")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if cfg.RecommendationMaxCandleAge != 45*time.Second {
+		t.Fatalf("expected 45s, got %v", cfg.RecommendationMaxCandleAge)
+	}
+}
+
+func TestLoadRecommendationMaxCandleAgeZeroDisablesGuard(t *testing.T) {
+	setAllRequiredEnv(t)
+	t.Setenv("RECOMMENDATION_MAX_CANDLE_AGE", "0")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if cfg.RecommendationMaxCandleAge != 0 {
+		t.Fatalf("expected 0, got %v", cfg.RecommendationMaxCandleAge)
+	}
+}
+
+func TestLoadRejectsUnparsableRecommendationMaxCandleAge(t *testing.T) {
+	setAllRequiredEnv(t)
+	t.Setenv("RECOMMENDATION_MAX_CANDLE_AGE", "abc")
+
+	_, err := Load()
+	if err == nil {
+		t.Fatalf("expected an error for an unparsable duration")
+	}
+	if !strings.Contains(err.Error(), "RECOMMENDATION_MAX_CANDLE_AGE") {
+		t.Fatalf("expected error to name RECOMMENDATION_MAX_CANDLE_AGE, got %q", err.Error())
+	}
+}
+
+func TestLoadRejectsNegativeRecommendationMaxCandleAge(t *testing.T) {
+	setAllRequiredEnv(t)
+	t.Setenv("RECOMMENDATION_MAX_CANDLE_AGE", "-5s")
+
+	_, err := Load()
+	if err == nil {
+		t.Fatalf("expected an error for a negative duration")
+	}
+	if !strings.Contains(err.Error(), "RECOMMENDATION_MAX_CANDLE_AGE") {
+		t.Fatalf("expected error to name RECOMMENDATION_MAX_CANDLE_AGE, got %q", err.Error())
 	}
 }
 

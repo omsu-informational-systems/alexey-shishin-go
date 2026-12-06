@@ -42,6 +42,8 @@ Go, без cgo/librdkafka).
 | `TOPIC_REGISTRATION_REQUEST` | Топик запроса регистрации                                                                         | `account.registration.request`        |
 | `TOPIC_REGISTRATION_RESULT`  | Топик результата регистрации                                                                      | `account.registration.result`         |
 | `TOPIC_HEARTBEAT`            | Топик heartbeat                                                                                   | `account.service.heartbeat`           |
+| `TOPIC_RECOMMENDATION_CREATED` | Топик созданных рекомендаций (по одной на каждую валидную свечу не старше `RECOMMENDATION_MAX_CANDLE_AGE`) | `strategy.recommendation.created`     |
+| `RECOMMENDATION_MAX_CANDLE_AGE` | Максимальный возраст свечи (Go duration, например `20s`): более старую свечу сервис пропускает без рекомендации, `0` отключает проверку; неверное или отрицательное значение — ошибка на старте | `20s`                                 |
 | `ACCOUNT_SECRET_KEY`         | Секрет аккаунта для регистрации                                                                   | — (обязательна, секрет)               |
 | `ACCOUNT_ID`                 | Идентификатор аккаунта                                                                            | — (обязательна)                       |
 | `ACCOUNT_NAME`               | Имя аккаунта                                                                                      | — (обязательна)                       |
