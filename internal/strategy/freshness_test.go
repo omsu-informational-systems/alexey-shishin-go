@@ -3,6 +3,7 @@ package strategy
 import (
 	"bytes"
 	"context"
+	"errors"
 	"log/slog"
 	"strings"
 	"testing"
@@ -12,14 +13,16 @@ import (
 )
 
 type fakeCandleHandler struct {
-	calls   int
-	lastEnv events.Envelope
-	err     error
+	calls       int
+	lastEnv     events.Envelope
+	lastPayload events.CandleClosedPayload
+	err         error
 }
 
-func (f *fakeCandleHandler) HandleCandle(_ context.Context, env events.Envelope, _ events.CandleClosedPayload) error {
+func (f *fakeCandleHandler) HandleCandle(_ context.Context, env events.Envelope, payload events.CandleClosedPayload) error {
 	f.calls++
 	f.lastEnv = env
+	f.lastPayload = payload
 	return f.err
 }
 
@@ -125,20 +128,10 @@ func TestFreshnessGuardZeroMaxAgeIsPassThrough(t *testing.T) {
 	}
 }
 
-type fakeStaleObserver struct {
-	calls       int
-	lastPayload events.CandleClosedPayload
-}
-
-func (o *fakeStaleObserver) Observe(payload events.CandleClosedPayload) {
-	o.calls++
-	o.lastPayload = payload
-}
-
 func TestFreshnessGuardCallsOnStaleForStaleCandle(t *testing.T) {
 	env, payload := loadCandleFixture(t)
 	next := &fakeCandleHandler{}
-	observer := &fakeStaleObserver{}
+	observer := &fakeCandleHandler{}
 	g := &FreshnessGuard{
 		Next:    next,
 		MaxAge:  20 * time.Second,
@@ -150,10 +143,13 @@ func TestFreshnessGuardCallsOnStaleForStaleCandle(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if observer.calls != 1 {
-		t.Fatalf("expected Observe called once for a stale candle, got %d", observer.calls)
+		t.Fatalf("expected OnStale called once for a stale candle, got %d", observer.calls)
 	}
 	if observer.lastPayload.RunID != payload.RunID {
-		t.Fatalf("expected Observe to receive the stale payload, got %+v", observer.lastPayload)
+		t.Fatalf("expected OnStale to receive the stale payload, got %+v", observer.lastPayload)
+	}
+	if observer.lastEnv.EventID != env.EventID {
+		t.Fatalf("expected OnStale to receive the stale envelope, got %+v", observer.lastEnv)
 	}
 	if next.calls != 0 {
 		t.Fatalf("expected Next not called for a stale candle, got %d calls", next.calls)
@@ -163,7 +159,7 @@ func TestFreshnessGuardCallsOnStaleForStaleCandle(t *testing.T) {
 func TestFreshnessGuardDoesNotCallOnStaleForFreshCandle(t *testing.T) {
 	env, payload := loadCandleFixture(t)
 	next := &fakeCandleHandler{}
-	observer := &fakeStaleObserver{}
+	observer := &fakeCandleHandler{}
 	g := &FreshnessGuard{
 		Next:    next,
 		MaxAge:  20 * time.Second,
@@ -175,7 +171,28 @@ func TestFreshnessGuardDoesNotCallOnStaleForFreshCandle(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if observer.calls != 0 {
-		t.Fatalf("expected Observe not called for a fresh candle, got %d", observer.calls)
+		t.Fatalf("expected OnStale not called for a fresh candle, got %d", observer.calls)
+	}
+}
+
+func TestFreshnessGuardPropagatesOnStaleError(t *testing.T) {
+	env, payload := loadCandleFixture(t)
+	failure := errors.New("storage down")
+	next := &fakeCandleHandler{}
+	onStale := &fakeCandleHandler{err: failure}
+	g := &FreshnessGuard{
+		Next:    next,
+		MaxAge:  20 * time.Second,
+		Clock:   fixedClock(env.OccurredAt.Add(21 * time.Second)),
+		OnStale: onStale,
+	}
+
+	err := g.HandleCandle(context.Background(), env, payload)
+	if !errors.Is(err, failure) {
+		t.Fatalf("expected OnStale error to propagate, got %v", err)
+	}
+	if next.calls != 0 {
+		t.Fatalf("expected Next not called for a stale candle, got %d calls", next.calls)
 	}
 }
 

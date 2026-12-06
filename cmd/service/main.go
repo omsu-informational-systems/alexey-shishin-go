@@ -19,6 +19,7 @@ import (
 	"github.com/omsu-informational-systems/alexey-shishin/internal/health"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/heartbeat"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/httpserver"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/ledger"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/registration"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/strategy"
 )
@@ -53,11 +54,13 @@ func main() {
 	candleReaderLiveness := broker.NewLivenessChecker("candle-reader")
 	registrationHealth := registration.NewHealthChecker()
 
-	registry := health.NewRegistry(registrationHealth, producerLiveness, registrationReaderLiveness, candleReaderLiveness)
-	srv := httpserver.New(":"+cfg.Port, cfg.ServiceName, cfg.ServiceVersion, registry)
-
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	persistence := openStorage(ctx, cfg.Postgres, logger)
+
+	registry := health.NewRegistry(registrationHealth, producerLiveness, registrationReaderLiveness, candleReaderLiveness, persistence.healthChecker())
+	srv := httpserver.New(":"+cfg.Port, cfg.ServiceName, cfg.ServiceVersion, registry)
 
 	serveErr := make(chan error, 1)
 	go func() {
@@ -86,6 +89,7 @@ func main() {
 
 	stats := candles.NewStats()
 	vwapReversion := newVWAPReversion(cfg.VWAP, logger)
+	seriesSync := ledger.NewSeriesSync(vwapReversion, persistence.store, logger)
 	recommendationHandler := &strategy.Handler{
 		Strategy:  strategy.NewContractGuard(vwapReversion, logger),
 		Publisher: producer,
@@ -93,14 +97,17 @@ func main() {
 		Identity:  identity,
 		Topic:     cfg.TopicRecommendationCreated,
 		Logger:    logger,
+		Journal:   ledger.NewJournal(persistence.store, vwapReversion, seriesSync),
 	}
 	freshnessGuard := &strategy.FreshnessGuard{
 		Next:    recommendationHandler,
 		MaxAge:  cfg.RecommendationMaxCandleAge,
 		Clock:   strategy.ClockFunc(time.Now),
 		Logger:  logger,
-		OnStale: vwapReversion,
+		OnStale: ledger.NewStaleRecorder(persistence.store, vwapReversion, seriesSync, logger),
 	}
+	retryingHandler := &ledger.RetryingHandler{Next: freshnessGuard, Logger: logger}
+	restorer := &ledger.Restorer{Store: persistence.store, State: vwapReversion, Sequence: stats, Logger: logger}
 	readers := &closerSet{logger: logger}
 
 	service := &app.Service{
@@ -166,7 +173,7 @@ func main() {
 				if !readers.Add(candleReader) {
 					return
 				}
-				candles.New(candleReader, logger, stats, freshnessGuard, candles.LogHandler{Logger: logger}).Run(ctx)
+				candles.New(candleReader, logger, stats, retryingHandler, candles.LogHandler{Logger: logger}).Run(ctx)
 			}),
 		},
 	}
@@ -174,6 +181,9 @@ func main() {
 	serviceDone := make(chan struct{})
 	go func() {
 		defer close(serviceDone)
+		if !persistence.prepare(ctx) || !restoreState(ctx, restorer, persistence.retries, logger) {
+			return
+		}
 		service.Run(ctx)
 	}()
 
@@ -204,6 +214,7 @@ func main() {
 	if err := producer.Close(); err != nil {
 		logger.Error("producer close failed", "error", err.Error())
 	}
+	persistence.close()
 
 	os.Exit(0)
 }

@@ -17,7 +17,7 @@ func newVWAPReversion(cfg config.VWAP, logger *slog.Logger) *vwap.Reversion {
 		AllowShort:     cfg.AllowShort,
 	}
 
-	reversion, err := vwap.New(params)
+	reversion, err := vwap.NewWithLogger(params, logger)
 	if err != nil {
 		fatal(logger, "vwap strategy params invalid", err)
 	}

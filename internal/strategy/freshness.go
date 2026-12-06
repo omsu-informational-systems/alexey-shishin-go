@@ -12,16 +12,12 @@ type candleHandler interface {
 	HandleCandle(ctx context.Context, env events.Envelope, payload events.CandleClosedPayload) error
 }
 
-type staleObserver interface {
-	Observe(payload events.CandleClosedPayload)
-}
-
 type FreshnessGuard struct {
 	Next    candleHandler
 	MaxAge  time.Duration
 	Clock   Clock
 	Logger  *slog.Logger
-	OnStale staleObserver
+	OnStale candleHandler
 }
 
 func (g *FreshnessGuard) log() *slog.Logger {
@@ -58,7 +54,7 @@ func (g *FreshnessGuard) HandleCandle(ctx context.Context, env events.Envelope, 
 		"maxCandleAgeMs", g.MaxAge.Milliseconds(),
 	)
 	if g.OnStale != nil {
-		g.OnStale.Observe(payload)
+		return g.OnStale.HandleCandle(ctx, env, payload)
 	}
 	return nil
 }
