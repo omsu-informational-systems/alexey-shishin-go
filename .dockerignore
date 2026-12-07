@@ -13,3 +13,11 @@ docs
 swarm-report
 service
 **/*_test.go
+.githooks
+.golangci.yml
+docker-compose.yaml
+.DS_Store
+.idea
+.vscode
+coverage.*
+*.out
