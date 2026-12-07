@@ -25,6 +25,7 @@ func TestLivenessCheckerUpAfterSuccess(t *testing.T) {
 	if status != health.StatusUP {
 		t.Fatalf("expected UP, got %s", status)
 	}
+
 	if details != "" {
 		t.Fatalf("expected empty details on UP, got %q", details)
 	}
@@ -45,12 +46,15 @@ func TestLivenessCheckerDownAfterFailureDoesNotMaskOthers(t *testing.T) {
 	if report.Components["candle-reader"].Status != health.StatusDOWN {
 		t.Fatalf("expected candle-reader DOWN, got %v", report.Components["candle-reader"])
 	}
+
 	if report.Components["candle-reader"].Details != unavailableDetails {
 		t.Fatalf("expected generic details without the client error, got %q", report.Components["candle-reader"].Details)
 	}
+
 	if report.Components["kafka-producer"].Status != health.StatusUP {
 		t.Fatalf("expected kafka-producer to remain UP despite candle-reader failure, got %v", report.Components["kafka-producer"])
 	}
+
 	if report.Status != health.StatusDEGRADED {
 		t.Fatalf("expected overall DEGRADED, got %s", report.Status)
 	}

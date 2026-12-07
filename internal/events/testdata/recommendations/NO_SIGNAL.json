@@ -1,0 +1,21 @@
+{
+  "Signal": "HOLD",
+  "Confidence": 0,
+  "SuggestedQuantity": 0,
+  "DataQuality": "OK",
+  "Reason": "нет сигнала: close=100.000000, vwap=100.000000, отклонение=0.000000 внутри порога входа 0.200000, фаза=MAIN_SESSION, дата=2026-12-01",
+  "Metadata": {
+    "candleTime": "2026-12-01T10:01:00Z",
+    "minCandles": 2,
+    "position": 0,
+    "positionAfter": 0,
+    "rule": "NO_SIGNAL",
+    "sessionPhase": "MAIN_SESSION",
+    "strategy": "vwap-reversion",
+    "tradingDate": "2026-12-01",
+    "warmup": false,
+    "windowCapacity": 3,
+    "windowFrom": "2026-12-01T10:00:00Z",
+    "windowSize": 2
+  }
+}

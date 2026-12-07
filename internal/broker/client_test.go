@@ -11,12 +11,15 @@ func TestNewDialerBuildsSCRAMSHA256Mechanism(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
+
 	if dialer.SASLMechanism == nil {
 		t.Fatalf("expected SASL mechanism to be set")
 	}
+
 	if dialer.SASLMechanism.Name() != "SCRAM-SHA-256" {
 		t.Fatalf("expected SCRAM-SHA-256, got %q", dialer.SASLMechanism.Name())
 	}
+
 	if dialer.TLS == nil {
 		t.Fatalf("expected TLS to be enabled for the dialer")
 	}
@@ -27,12 +30,15 @@ func TestNewTransportBuildsSCRAMSHA256Mechanism(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
+
 	if transport.SASL == nil {
 		t.Fatalf("expected SASL mechanism to be set")
 	}
+
 	if transport.SASL.Name() != "SCRAM-SHA-256" {
 		t.Fatalf("expected SCRAM-SHA-256, got %q", transport.SASL.Name())
 	}
+
 	if transport.TLS == nil {
 		t.Fatalf("expected TLS to be enabled for the transport")
 	}
@@ -48,10 +54,12 @@ func TestCredentialErrorsNeverLeakUsernameOrPassword(t *testing.T) {
 	builders := map[string]func(Credentials) error{
 		"dialer": func(c Credentials) error {
 			_, err := NewDialer(c)
+
 			return err
 		},
 		"transport": func(c Credentials) error {
 			_, err := NewTransport(c)
+
 			return err
 		},
 	}
@@ -63,15 +71,18 @@ func TestCredentialErrorsNeverLeakUsernameOrPassword(t *testing.T) {
 				if err == nil {
 					t.Fatalf("expected an error for credentials SASLprep rejects")
 				}
+
 				text := err.Error()
 				for _, secret := range []string{creds.Username, creds.Password, "ABC", "XYZ", "tail"} {
 					if strings.Contains(text, secret) {
 						t.Fatalf("error text leaks credential material %q: %q", secret, text)
 					}
 				}
+
 				if !errors.Is(err, ErrInvalidCredentials) {
 					t.Fatalf("expected ErrInvalidCredentials, got %v", err)
 				}
+
 				if errors.Unwrap(err) != nil {
 					t.Fatalf("expected the library error not to be wrapped, got %v", errors.Unwrap(err))
 				}
@@ -88,9 +99,11 @@ func TestGroupIDAddsSuffixKeepingBaseUnique(t *testing.T) {
 	if registration == candles {
 		t.Fatalf("expected distinct group ids, got the same value %q", registration)
 	}
+
 	if registration != "student-vwap.registration" {
 		t.Fatalf("unexpected registration group id: %q", registration)
 	}
+
 	if candles != "student-vwap.candles" {
 		t.Fatalf("unexpected candles group id: %q", candles)
 	}

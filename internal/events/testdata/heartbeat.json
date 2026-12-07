@@ -1,0 +1,14 @@
+{
+  "secretKey": "golden-secret",
+  "accountId": "acc-golden",
+  "groupId": "group-golden",
+  "strategyId": "strat-golden",
+  "serviceName": "vwap-reversion",
+  "instanceId": "instance-golden",
+  "status": "UP",
+  "startedAt": "2026-12-01T09:00:00Z",
+  "sentAt": "2026-12-01T10:00:00Z",
+  "processedCandles": 7,
+  "publishedRecommendations": 3,
+  "lastProcessedSequenceNumber": 42
+}

@@ -81,6 +81,7 @@ func errorLogger(logger *slog.Logger, liveness livenessRecorder, role, topic str
 	if logger == nil {
 		logger = slog.Default()
 	}
+
 	return func(format string, args ...interface{}) {
 		err := fmt.Errorf(format, args...)
 		logger.Warn("kafka client error", "role", role, "topic", topic, "error", err.Error())
@@ -95,19 +96,23 @@ func awaitTopic(ctx context.Context, params ConsumerParams, verify func(context.
 	}
 
 	failed := false
+
 	for attempt := 1; ; attempt++ {
 		err := verify(ctx)
 		if err == nil {
 			if failed {
 				recordIfSet(params.Liveness, nil)
 			}
+
 			return nil
 		}
+
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 
 		failed = true
+
 		recordIfSet(params.Liveness, err)
 		delay := retry.Backoff(attempt, params.BackoffMin, params.BackoffMax)
 		logger.Warn("kafka topic check failed, retrying",
@@ -123,6 +128,7 @@ func newKafkaConsumer(reader messageReader, topic, groupID string, logger *slog.
 	if maxAttempts <= 0 {
 		maxAttempts = defaultMaxAttempts
 	}
+
 	return &KafkaConsumer{
 		reader:      reader,
 		topic:       topic,
@@ -139,6 +145,7 @@ func (c *KafkaConsumer) log() *slog.Logger {
 	if c.logger != nil {
 		return c.logger
 	}
+
 	return slog.Default()
 }
 
@@ -147,18 +154,23 @@ func (c *KafkaConsumer) Prime(ctx context.Context) (Message, bool) {
 	if err != nil {
 		return Message{}, false
 	}
+
 	recordIfSet(c.liveness, nil)
+
 	return messageFromKafka(msg), true
 }
 
 func (c *KafkaConsumer) Fetch(ctx context.Context) (Message, error) {
 	var lastErr error
+
 	for attempt := 1; attempt <= c.maxAttempts; attempt++ {
 		msg, err := c.reader.FetchMessage(ctx)
 		if err == nil {
 			recordIfSet(c.liveness, nil)
+
 			return messageFromKafka(msg), nil
 		}
+
 		lastErr = err
 
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, io.EOF) {
@@ -171,8 +183,10 @@ func (c *KafkaConsumer) Fetch(ctx context.Context) (Message, error) {
 		if attempt == c.maxAttempts {
 			break
 		}
+
 		if sleepErr := retry.SleepOrDone(ctx, retry.Backoff(attempt, c.backoffMin, c.backoffMax)); sleepErr != nil {
 			lastErr = sleepErr
+
 			break
 		}
 	}
@@ -180,6 +194,7 @@ func (c *KafkaConsumer) Fetch(ctx context.Context) (Message, error) {
 	if ctx.Err() == nil {
 		recordIfSet(c.liveness, lastErr)
 	}
+
 	return Message{}, fmt.Errorf("broker: fetch from %s: %w", c.topic, lastErr)
 }
 
@@ -187,6 +202,7 @@ func (c *KafkaConsumer) Commit(ctx context.Context, msg Message) error {
 	if !msg.committable() {
 		return ErrUncommittable
 	}
+
 	var lastErr error
 	for attempt := 1; attempt <= c.maxAttempts; attempt++ {
 		lastErr = c.reader.CommitMessages(ctx, msg.source)
@@ -204,8 +220,10 @@ func (c *KafkaConsumer) Commit(ctx context.Context, msg Message) error {
 		if attempt == c.maxAttempts {
 			break
 		}
+
 		if sleepErr := retry.SleepOrDone(ctx, retry.Backoff(attempt, c.backoffMin, c.backoffMax)); sleepErr != nil {
 			lastErr = sleepErr
+
 			break
 		}
 	}
@@ -217,10 +235,13 @@ func (c *KafkaConsumer) Ready() bool {
 	if c.ready.Load() {
 		return true
 	}
+
 	if c.reader.Stats().Rebalances > 0 {
 		c.ready.Store(true)
+
 		return true
 	}
+
 	return false
 }
 
@@ -231,6 +252,7 @@ func (c *KafkaConsumer) Close() error {
 			recordIfSet(c.liveness, nil)
 		}
 	})
+
 	return c.closeErr
 }
 
@@ -238,6 +260,7 @@ func verifyTopicExists(ctx context.Context, dialer *kafka.Dialer, brokers []stri
 	if len(brokers) == 0 {
 		return ErrNoBrokers
 	}
+
 	if dialer == nil {
 		dialer = kafka.DefaultDialer
 	}
@@ -248,11 +271,14 @@ func verifyTopicExists(ctx context.Context, dialer *kafka.Dialer, brokers []stri
 		if err == nil {
 			return nil
 		}
+
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+
 		failures = append(failures, fmt.Sprintf("%s: %v", addr, err))
 	}
+
 	return errors.New(strings.Join(failures, "; "))
 }
 
@@ -271,8 +297,10 @@ func verifyTopicOnBroker(ctx context.Context, dialer *kafka.Dialer, addr, topic 
 	if err != nil {
 		return fmt.Errorf("read partitions: %w", err)
 	}
+
 	if len(partitions) == 0 {
-		return fmt.Errorf("topic has no partitions")
+		return errors.New("topic has no partitions")
 	}
+
 	return nil
 }

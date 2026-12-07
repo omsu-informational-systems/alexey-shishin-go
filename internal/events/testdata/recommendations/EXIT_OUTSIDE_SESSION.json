@@ -1,0 +1,23 @@
+{
+  "Signal": "SELL",
+  "Confidence": 1,
+  "SuggestedQuantity": 2,
+  "DataQuality": "OK",
+  "Reason": "принудительное закрытие позиции LONG (2 лотов): фаза=OUTSIDE_MAIN_SESSION, дата=2026-12-01, правило=EXIT_OUTSIDE_SESSION",
+  "Metadata": {
+    "candleTime": "2026-12-01T10:02:00Z",
+    "minCandles": 2,
+    "position": 2,
+    "positionAfter": 0,
+    "positionEffect": "CLOSE",
+    "rule": "EXIT_OUTSIDE_SESSION",
+    "sessionPhase": "OUTSIDE_MAIN_SESSION",
+    "strategy": "vwap-reversion",
+    "targetPosition": 0,
+    "tradingDate": "2026-12-01",
+    "warmup": false,
+    "windowCapacity": 3,
+    "windowFrom": "2026-12-01T10:00:00Z",
+    "windowSize": 3
+  }
+}

@@ -2,10 +2,10 @@ package ledger
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"fmt"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/events"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/strategy"
 )
 
@@ -37,17 +37,21 @@ func NewJournal(store journalStore, holder snapshotter, sync *SeriesSync) *Journ
 	return &Journal{store: store, holder: holder, sync: sync}
 }
 
-func (j *Journal) Prior(ctx context.Context, env events.Envelope, payload events.CandleClosedPayload) (strategy.Prior, error) {
-	processed, found, err := j.store.FindCandle(ctx, env.EventID)
+func (j *Journal) Prior(ctx context.Context, cc market.CandleClosed) (strategy.Prior, error) {
+	processed, found, err := j.store.FindCandle(ctx, cc.EventID())
 	if err != nil {
 		return strategy.Prior{}, err
 	}
+
 	if !found {
-		if err := j.sync.ensure(ctx, seriesKeyOf(payload)); err != nil {
+		candle := cc.Candle()
+		if err := j.sync.ensure(ctx, seriesKeyOf(&candle)); err != nil {
 			return strategy.Prior{}, err
 		}
+
 		return strategy.Prior{Status: strategy.PriorNone}, nil
 	}
+
 	return priorOf(processed)
 }
 
@@ -55,12 +59,13 @@ func priorOf(processed Processed) (strategy.Prior, error) {
 	if processed.Disposition == DispositionObserved {
 		return strategy.Prior{Status: strategy.PriorObserved}, nil
 	}
-	if len(processed.Envelope) == 0 {
-		return strategy.Prior{}, fmt.Errorf("ledger: decided candle has no stored recommendation")
+
+	if processed.Recommendation.EventID == "" {
+		return strategy.Prior{}, errors.New("ledger: decided candle has no stored recommendation")
 	}
 
-	var stored events.Envelope
-	if err := json.Unmarshal(processed.Envelope, &stored); err != nil {
+	recommendation, err := recommendationOfRecord(&processed.Recommendation)
+	if err != nil {
 		return strategy.Prior{}, fmt.Errorf("ledger: decode stored recommendation: %w", err)
 	}
 
@@ -68,30 +73,36 @@ func priorOf(processed Processed) (strategy.Prior, error) {
 	if processed.Published {
 		status = strategy.PriorPublished
 	}
-	return strategy.Prior{Status: status, Recommendation: stored}, nil
+
+	return strategy.Prior{Status: status, Recommendation: recommendation}, nil
 }
 
-func (j *Journal) Record(ctx context.Context, env events.Envelope, payload events.CandleClosedPayload, recommendation events.Envelope) error {
-	key := seriesKeyOf(payload)
+func (j *Journal) Record(ctx context.Context, cc market.CandleClosed, recommendation strategy.Recommendation) error {
+	candle := cc.Candle()
+	key := seriesKeyOf(&candle)
 
-	err := j.save(ctx, env, payload, recommendation)
+	err := j.save(ctx, &cc, &recommendation)
 	if err != nil {
 		j.sync.markDirty(key)
 	}
+
 	return err
 }
 
-func (j *Journal) save(ctx context.Context, env events.Envelope, payload events.CandleClosedPayload, recommendation events.Envelope) error {
-	snapshot, err := j.holder.Snapshot(seriesKeyOf(payload))
+func (j *Journal) save(ctx context.Context, cc *market.CandleClosed, recommendation *strategy.Recommendation) error {
+	candleValue := cc.Candle()
+
+	snapshot, err := j.holder.Snapshot(seriesKeyOf(&candleValue))
 	if err != nil {
 		return fmt.Errorf("ledger: snapshot strategy state: %w", err)
 	}
 
-	candle, err := candleRecordOf(env, payload, DispositionDecided)
+	candle, err := candleRecordOf(cc, DispositionDecided)
 	if err != nil {
 		return err
 	}
-	stored, err := recommendationRecordOf(env, recommendation)
+
+	stored, err := recommendationRecordOf(cc.EventID(), recommendation)
 	if err != nil {
 		return err
 	}
@@ -99,7 +110,7 @@ func (j *Journal) save(ctx context.Context, env events.Envelope, payload events.
 	return j.store.SaveDecision(ctx, DecisionRecord{
 		Candle:         candle,
 		Recommendation: stored,
-		State:          stateRecordOf(snapshot, env, payload),
+		State:          stateRecordOf(snapshot, cc),
 	})
 }
 
@@ -107,57 +118,118 @@ func (j *Journal) MarkPublished(ctx context.Context, sourceEventID string) error
 	return j.store.MarkPublished(ctx, sourceEventID)
 }
 
-func candleRecordOf(env events.Envelope, payload events.CandleClosedPayload, disposition string) (CandleRecord, error) {
-	raw, err := json.Marshal(payload)
-	if err != nil {
-		return CandleRecord{}, fmt.Errorf("ledger: encode candle payload: %w", err)
-	}
+func candleRecordOf(cc *market.CandleClosed, disposition string) (CandleRecord, error) {
+	candle := cc.Candle()
+	instrument := candle.Instrument()
+
 	return CandleRecord{
-		SourceEventID:  env.EventID,
-		CorrelationID:  env.CorrelationID,
-		OccurredAt:     env.OccurredAt,
-		RunID:          payload.RunID,
-		Ticker:         payload.Instrument.Ticker,
-		SequenceNumber: payload.SequenceNumber,
-		CandleTime:     payload.CandleTime,
-		TradingDate:    payload.TradingDate,
-		SessionPhase:   payload.SessionPhase,
-		Payload:        raw,
+		SourceEventID:  cc.EventID(),
+		CorrelationID:  cc.CorrelationID(),
+		OccurredAt:     cc.OccurredAt(),
+		RunID:          candle.RunID(),
+		GroupID:        candle.GroupID(),
+		Ticker:         instrument.Ticker,
+		FIGI:           instrument.FIGI,
+		Currency:       instrument.Currency,
+		LotSize:        instrument.LotSize,
+		Timeframe:      candle.Timeframe(),
+		SequenceNumber: candle.SequenceNumber(),
+		CandleTime:     candle.CandleTime(),
+		TradingDate:    candle.ReportedTradingDate(),
+		SessionPhase:   string(candle.SessionPhase()),
+		Open:           candle.Open().Raw(),
+		High:           candle.High().Raw(),
+		Low:            candle.Low().Raw(),
+		Close:          candle.Close().Raw(),
+		Volume:         candle.Volume(),
+		IsWarmup:       candle.IsWarmup(),
 		Disposition:    disposition,
 	}, nil
 }
 
-func recommendationRecordOf(env events.Envelope, recommendation events.Envelope) (RecommendationRecord, error) {
-	var payload events.RecommendationCreatedPayload
-	if err := recommendation.DecodePayload(&payload); err != nil {
-		return RecommendationRecord{}, err
-	}
-	raw, err := json.Marshal(recommendation)
-	if err != nil {
-		return RecommendationRecord{}, fmt.Errorf("ledger: encode recommendation: %w", err)
-	}
+func recommendationRecordOf(
+	sourceEventID string, recommendation *strategy.Recommendation,
+) (RecommendationRecord, error) {
+	decision := recommendation.Decision()
+
 	return RecommendationRecord{
-		RecommendationID:  payload.RecommendationID,
-		EventID:           recommendation.EventID,
-		SourceEventID:     env.EventID,
-		RunID:             payload.RunID,
-		Ticker:            payload.Instrument,
-		SequenceNumber:    payload.SequenceNumber,
-		Signal:            payload.Signal,
-		Confidence:        payload.Confidence,
-		SuggestedQuantity: payload.SuggestedQuantity,
-		DataQuality:       payload.DataQuality,
-		Reason:            payload.Reason,
-		Envelope:          raw,
+		RecommendationID:  recommendation.ID(),
+		EventID:           recommendation.EventID(),
+		SourceEventID:     sourceEventID,
+		CorrelationID:     recommendation.CorrelationID(),
+		CausationID:       recommendation.CausationID(),
+		OccurredAt:        recommendation.OccurredAt(),
+		ProcessingTime:    recommendation.ProcessingTime(),
+		Producer:          recommendation.Producer(),
+		AccountID:         recommendation.AccountID(),
+		StrategyID:        recommendation.StrategyID(),
+		GroupID:           recommendation.GroupID(),
+		RunID:             recommendation.RunID(),
+		Ticker:            recommendation.Ticker(),
+		SequenceNumber:    recommendation.SequenceNumber(),
+		Signal:            string(decision.Signal()),
+		Confidence:        decision.Confidence(),
+		SuggestedQuantity: decision.SuggestedQuantity(),
+		DataQuality:       string(decision.DataQuality()),
+		Reason:            decision.Reason(),
+		Metadata:          metadataOrEmpty(decision.Metadata()),
 	}, nil
 }
 
-func stateRecordOf(snapshot strategy.StateSnapshot, env events.Envelope, payload events.CandleClosedPayload) StateRecord {
+func recommendationOfRecord(record *RecommendationRecord) (strategy.Recommendation, error) {
+	diagnostics, err := strategy.NewDiagnostics(record.Metadata)
+	if err != nil {
+		return strategy.Recommendation{}, err
+	}
+
+	decision, err := strategy.NewDecision(
+		strategy.Signal(record.Signal),
+		record.Confidence,
+		record.SuggestedQuantity,
+		strategy.DataQuality(record.DataQuality),
+		record.Reason,
+		"",
+		0,
+		false,
+		"",
+		diagnostics,
+	)
+	if err != nil {
+		return strategy.Recommendation{}, err
+	}
+
+	return strategy.NewRecommendation(strategy.RecommendationSpec{
+		ID:             record.RecommendationID,
+		EventID:        record.EventID,
+		SourceEventID:  record.SourceEventID,
+		CorrelationID:  record.CorrelationID,
+		OccurredAt:     record.OccurredAt,
+		ProcessingTime: record.ProcessingTime,
+		RunID:          record.RunID,
+		Ticker:         record.Ticker,
+		SequenceNumber: record.SequenceNumber,
+		AccountID:      record.AccountID,
+		StrategyID:     record.StrategyID,
+		GroupID:        record.GroupID,
+		Producer:       record.Producer,
+		Decision:       decision,
+	})
+}
+
+func metadataOrEmpty(metadata map[string]any) map[string]any {
+	if metadata == nil {
+		return map[string]any{}
+	}
+
+	return metadata
+}
+
+func stateRecordOf(snapshot strategy.StateSnapshot, cc *market.CandleClosed) StateRecord {
 	return StateRecord{
 		Key:                snapshot.Key,
 		Strategy:           snapshot.Strategy,
-		State:              snapshot.Data,
-		LastSequenceNumber: payload.SequenceNumber,
-		LastSourceEventID:  env.EventID,
+		State:              snapshot.State,
+		LastSequenceNumber: cc.Candle().SequenceNumber(),
+		LastSourceEventID:  cc.EventID(),
 	}
 }

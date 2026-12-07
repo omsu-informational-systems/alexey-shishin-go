@@ -3,8 +3,10 @@ package ledger
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/strategy"
 )
 
@@ -19,9 +21,11 @@ func (s writeStep) name() string {
 	if s.observe {
 		kind = "observe"
 	}
+
 	if s.fail {
 		return kind + "-fails"
 	}
+
 	return kind
 }
 
@@ -39,18 +43,26 @@ func TestResyncAfterFailedWriteMatchesReversionRestoredFromSnapshotBeforeFailure
 
 	for _, steps := range scenarios {
 		name := ""
+
+		var nameSb43 strings.Builder
+
 		for _, step := range steps {
-			name += step.name() + "/"
+			nameSb43.WriteString(step.name() + "/")
 		}
+
+		name += nameSb43.String()
+
 		t.Run(name, func(t *testing.T) {
 			p := newPipeline(t)
 			reference := newReversion(t)
 
 			for i, step := range steps[:len(steps)-1] {
 				n := i + 1
+
 				if step.fail && step.observe {
 					p.store.saveObservationErr = errBoom
 				}
+
 				if step.fail && !step.observe {
 					p.store.saveDecisionErr = errBoom
 				}
@@ -65,24 +77,28 @@ func TestResyncAfterFailedWriteMatchesReversionRestoredFromSnapshotBeforeFailure
 				if step.fail != (err != nil) {
 					t.Fatalf("step %d (%s): unexpected error state %v", n, step.name(), err)
 				}
+
 				if step.fail {
 					continue
 				}
-				_, payload := candleOf(n, step.price)
+
+				cc := candleOf(n, step.price)
 				if step.observe {
-					reference.Observe(payload)
+					reference.Observe(cc.Candle())
 				} else {
-					reference.Decide(payload)
+					reference.Advance(cc.Candle())
 				}
 			}
 
 			last := steps[len(steps)-1]
+
 			n := len(steps)
 			if err := p.decide(t, n, last.price); err != nil {
 				t.Fatalf("final decide: %v", err)
 			}
 
 			got := decisionDigest(t, p.publisher.last(t))
+
 			want := referenceDigest(t, reference, n, last.price)
 			if got != want {
 				t.Fatalf("decision after a failed write differs from the reversion restored before the failure\ngot:  %s\nwant: %s", got, want)
@@ -96,10 +112,12 @@ func TestResyncLoadsStateOnlyOncePerFailure(t *testing.T) {
 	if err := p.decide(t, 1, 100); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
+
 	p.store.saveDecisionErr = errBoom
 	if err := p.decide(t, 2, 101); err == nil {
 		t.Fatalf("expected the failure")
 	}
+
 	before := p.store.loadStateCalls
 
 	for n := 3; n <= 5; n++ {
@@ -132,6 +150,7 @@ func TestResyncKeepsSeriesDirtyUntilLoadSucceeds(t *testing.T) {
 	if err := p.decide(t, 1, 100); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
+
 	p.store.saveDecisionErr = errBoom
 	if err := p.decide(t, 2, 101); err == nil {
 		t.Fatalf("expected the failure")
@@ -141,14 +160,17 @@ func TestResyncKeepsSeriesDirtyUntilLoadSucceeds(t *testing.T) {
 	if err := p.decide(t, 3, 102); !errors.Is(err, errBoom) {
 		t.Fatalf("expected the load error to surface, got %v", err)
 	}
+
 	p.store.loadStateErr = nil
 
 	if err := p.decide(t, 3, 102); err != nil {
 		t.Fatalf("unexpected error after the store recovered: %v", err)
 	}
+
 	if p.sync.isDirty(testSeriesKey) {
 		t.Fatalf("expected the series to be clean after a successful resync")
 	}
+
 	if len(p.publisher.events) != 2 {
 		t.Fatalf("expected two publications, got %d", len(p.publisher.events))
 	}
@@ -156,6 +178,7 @@ func TestResyncKeepsSeriesDirtyUntilLoadSucceeds(t *testing.T) {
 
 func TestResyncForgetsSeriesWithoutStoredStateAndStartsFresh(t *testing.T) {
 	p := newPipeline(t)
+
 	p.store.saveDecisionErr = errBoom
 	if err := p.decide(t, 1, 100); err == nil {
 		t.Fatalf("expected the failure")
@@ -164,6 +187,7 @@ func TestResyncForgetsSeriesWithoutStoredStateAndStartsFresh(t *testing.T) {
 	if _, err := p.reversion.Snapshot(testSeriesKey); err == nil {
 		t.Fatalf("expected the in-memory series to be forgotten after a failed write")
 	}
+
 	if err := p.decide(t, 2, 100); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -174,12 +198,12 @@ func TestResyncForgetsSeriesWithoutStoredStateAndStartsFresh(t *testing.T) {
 }
 
 type corruptHolder struct {
-	forgotten []strategy.SeriesKey
+	forgotten []market.SeriesKey
 }
 
 func (h *corruptHolder) Restore(strategy.StateSnapshot) error { return errBoom }
 
-func (h *corruptHolder) Forget(key strategy.SeriesKey) { h.forgotten = append(h.forgotten, key) }
+func (h *corruptHolder) Forget(key market.SeriesKey) { h.forgotten = append(h.forgotten, key) }
 
 func TestResyncSkipsCorruptStoredStateAndCleansSeries(t *testing.T) {
 	store := newFakeStore()
@@ -195,6 +219,7 @@ func TestResyncSkipsCorruptStoredStateAndCleansSeries(t *testing.T) {
 	if sync.isDirty(testSeriesKey) {
 		t.Fatalf("expected the series to be clean after skipping the corrupt record")
 	}
+
 	if len(holder.forgotten) != 1 {
 		t.Fatalf("expected one Forget, got %v", holder.forgotten)
 	}

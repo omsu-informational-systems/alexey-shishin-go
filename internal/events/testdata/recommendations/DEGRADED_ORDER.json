@@ -1,0 +1,11 @@
+{
+  "Signal": "HOLD",
+  "Confidence": 0,
+  "SuggestedQuantity": 0,
+  "DataQuality": "DEGRADED",
+  "Reason": "время свечи 2026-12-01 10:02:00 +0000 UTC раньше последней обработанной 2026-12-01 10:05:00 +0000 UTC",
+  "Metadata": {
+    "rule": "DEGRADED_ORDER",
+    "strategy": "vwap-reversion"
+  }
+}

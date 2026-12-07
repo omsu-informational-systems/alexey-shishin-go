@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/events"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
 )
 
 var ErrAlreadyRecorded = errors.New("strategy: candle already recorded")
@@ -21,12 +21,12 @@ const (
 
 type Prior struct {
 	Status         PriorStatus
-	Recommendation events.Envelope
+	Recommendation Recommendation
 }
 
 type processingJournal interface {
-	Prior(ctx context.Context, env events.Envelope, payload events.CandleClosedPayload) (Prior, error)
-	Record(ctx context.Context, env events.Envelope, payload events.CandleClosedPayload, recommendation events.Envelope) error
+	Prior(ctx context.Context, cc market.CandleClosed) (Prior, error)
+	Record(ctx context.Context, cc market.CandleClosed, recommendation Recommendation) error
 	MarkPublished(ctx context.Context, sourceEventID string) error
 }
 
@@ -39,11 +39,11 @@ type journalProtocol interface {
 
 type noJournal struct{}
 
-func (noJournal) Prior(context.Context, events.Envelope, events.CandleClosedPayload) (Prior, error) {
+func (noJournal) Prior(context.Context, market.CandleClosed) (Prior, error) {
 	return Prior{Status: PriorNone}, nil
 }
 
-func (noJournal) Record(context.Context, events.Envelope, events.CandleClosedPayload, events.Envelope) error {
+func (noJournal) Record(context.Context, market.CandleClosed, Recommendation) error {
 	return nil
 }
 
@@ -59,20 +59,6 @@ type durableJournal struct {
 	processingJournal
 }
 
-func (j durableJournal) Record(ctx context.Context, env events.Envelope, payload events.CandleClosedPayload, recommendation events.Envelope) error {
-	return j.processingJournal.Record(ctx, env, payload, withoutSecretKey(recommendation))
-}
-
 func (durableJournal) segmentContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(ctx), journalSegmentTimeout)
-}
-
-func withoutSecretKey(envelope events.Envelope) events.Envelope {
-	payload, ok := envelope.Payload.(events.RecommendationCreatedPayload)
-	if !ok {
-		return envelope
-	}
-	payload.SecretKey = ""
-	envelope.Payload = payload
-	return envelope
 }

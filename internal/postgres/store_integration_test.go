@@ -10,11 +10,23 @@ import (
 	"time"
 
 	"github.com/omsu-informational-systems/alexey-shishin/internal/ledger"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/ledger/storecontract"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/postgres/postgrestest"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/strategy"
 )
 
-var storeKey = strategy.SeriesKey{RunID: "run-1", Ticker: "SBER"}
+var storeKey = market.SeriesKey{RunID: "run-1", Ticker: "SBER"}
+
+func rawStateData(t *testing.T, state ledger.StateRecord) []byte {
+	t.Helper()
+
+	raw, ok := state.State.(storecontract.RawState)
+	if !ok {
+		t.Fatalf("expected a storecontract.RawState, got %T", state.State)
+	}
+
+	return raw.Data
+}
 
 func candleRecord(id string, sequence int64, disposition string) ledger.CandleRecord {
 	return ledger.CandleRecord{
@@ -27,7 +39,11 @@ func candleRecord(id string, sequence int64, disposition string) ledger.CandleRe
 		CandleTime:     time.Date(2026, 12, 1, 10, int(sequence), 0, 0, time.UTC),
 		TradingDate:    "2026-12-01",
 		SessionPhase:   "MAIN_SESSION",
-		Payload:        json.RawMessage(`{"close":"100"}`),
+		Open:           "99",
+		High:           "101",
+		Low:            "98",
+		Close:          "100",
+		Volume:         1000,
 		Disposition:    disposition,
 	}
 }
@@ -37,15 +53,20 @@ func recommendationRecord(sourceID, recommendationID, eventID string, sequence i
 		RecommendationID: recommendationID,
 		EventID:          eventID,
 		SourceEventID:    sourceID,
+		CorrelationID:    "corr-1",
+		CausationID:      sourceID,
+		OccurredAt:       time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC),
+		Producer:         "vwap-reversion",
+		AccountID:        "acc-1",
+		StrategyID:       "strat-1",
+		GroupID:          "group-1",
 		RunID:            storeKey.RunID,
 		Ticker:           storeKey.Ticker,
 		SequenceNumber:   sequence,
 		Signal:           "HOLD",
 		DataQuality:      "OK",
 		Reason:           "warmup",
-		Envelope: json.RawMessage(fmt.Sprintf(
-			`{"eventId":%q,"payload":{"recommendationId":%q,"sourceEventId":%q,"secretKey":"","metadata":{"windowSize":3}}}`,
-			eventID, recommendationID, sourceID)),
+		Metadata:         map[string]any{"windowSize": float64(3)},
 	}
 }
 
@@ -53,7 +74,7 @@ func stateRecord(sourceID string, sequence int64, state string) ledger.StateReco
 	return ledger.StateRecord{
 		Key:                storeKey,
 		Strategy:           "vwap-reversion",
-		State:              json.RawMessage(state),
+		State:              storecontract.RawState{Name: "vwap-reversion", Data: []byte(state)},
 		LastSequenceNumber: sequence,
 		LastSourceEventID:  sourceID,
 	}
@@ -69,10 +90,12 @@ func decision(sourceID, recommendationID, eventID string, sequence int64, state 
 
 func count(t *testing.T, database *postgrestest.Database, table string) int {
 	t.Helper()
+
 	var n int
 	if err := database.DB.Pool().QueryRow(context.Background(), "select count(*) from "+table).Scan(&n); err != nil {
 		t.Fatalf("count %s: %v", table, err)
 	}
+
 	return n
 }
 
@@ -88,7 +111,8 @@ func TestStoreSaveDecisionPersistsCandleRecommendationAndState(t *testing.T) {
 	if err != nil || !found {
 		t.Fatalf("find candle: found=%v err=%v", found, err)
 	}
-	if processed.Disposition != ledger.DispositionDecided || processed.Published || len(processed.Envelope) == 0 {
+
+	if processed.Disposition != ledger.DispositionDecided || processed.Published || processed.Recommendation.EventID == "" {
 		t.Fatalf("expected a pending decided candle with an envelope, got %+v", processed)
 	}
 
@@ -96,17 +120,20 @@ func TestStoreSaveDecisionPersistsCandleRecommendationAndState(t *testing.T) {
 	if err != nil || !found {
 		t.Fatalf("load state: found=%v err=%v", found, err)
 	}
+
 	if state.Strategy != "vwap-reversion" || state.LastSequenceNumber != 1 || state.LastSourceEventID != "c-1" {
 		t.Fatalf("unexpected state %+v", state)
 	}
+
 	var restored map[string]any
-	if err := json.Unmarshal(state.State, &restored); err != nil || restored["windowSize"] != float64(1) {
-		t.Fatalf("unexpected stored state json %s (%v)", state.State, err)
+	if err := json.Unmarshal(rawStateData(t, state), &restored); err != nil || restored["windowSize"] != float64(1) {
+		t.Fatalf("unexpected stored state json %s (%v)", rawStateData(t, state), err)
 	}
 }
 
 func TestStoreMarkPublishedFlipsFindCandleToPublished(t *testing.T) {
 	database := postgrestest.New(t)
+
 	ctx := context.Background()
 	if err := database.Store.SaveDecision(ctx, decision("c-1", "rec-1", "evt-1", 1, `{}`)); err != nil {
 		t.Fatalf("save decision: %v", err)
@@ -115,9 +142,11 @@ func TestStoreMarkPublishedFlipsFindCandleToPublished(t *testing.T) {
 	if err := database.Store.MarkPublished(ctx, "c-1"); err != nil {
 		t.Fatalf("mark published: %v", err)
 	}
+
 	if err := database.Store.MarkPublished(ctx, "c-1"); err != nil {
 		t.Fatalf("repeated mark published must be harmless: %v", err)
 	}
+
 	if err := database.Store.MarkPublished(ctx, "unknown"); err != nil {
 		t.Fatalf("mark published of an unknown candle must be harmless: %v", err)
 	}
@@ -130,6 +159,7 @@ func TestStoreMarkPublishedFlipsFindCandleToPublished(t *testing.T) {
 
 func TestStoreRejectsRepeatedSourceEventIDWithErrAlreadyRecorded(t *testing.T) {
 	database := postgrestest.New(t)
+
 	ctx := context.Background()
 	if err := database.Store.SaveDecision(ctx, decision("c-1", "rec-1", "evt-1", 1, `{"v":1}`)); err != nil {
 		t.Fatalf("save decision: %v", err)
@@ -140,21 +170,27 @@ func TestStoreRejectsRepeatedSourceEventIDWithErrAlreadyRecorded(t *testing.T) {
 	if !errors.Is(err, ledger.ErrAlreadyRecorded) {
 		t.Fatalf("expected ErrAlreadyRecorded, got %v", err)
 	}
+
 	if errors.Is(err, ledger.ErrUnavailable) {
 		t.Fatalf("a duplicate is not an availability failure")
 	}
+
 	if count(t, database, "candles") != 1 || count(t, database, "recommendations") != 1 {
 		t.Fatalf("expected one candle and one recommendation after a duplicate")
 	}
+
 	state, _, _ := database.Store.LoadState(ctx, storeKey)
-	if !strings.Contains(string(state.State), `"v": 1`) && !strings.Contains(string(state.State), `"v":1`) {
-		t.Fatalf("expected the state of the first write to survive, got %s", state.State)
+
+	data := rawStateData(t, state)
+	if !strings.Contains(string(data), `"v": 1`) && !strings.Contains(string(data), `"v":1`) {
+		t.Fatalf("expected the state of the first write to survive, got %s", data)
 	}
 }
 
 func TestStoreRepeatedObservationOfSameCandleReturnsErrAlreadyRecorded(t *testing.T) {
 	database := postgrestest.New(t)
 	ctx := context.Background()
+
 	observation := ledger.ObservationRecord{
 		Candle: candleRecord("c-1", 1, ledger.DispositionObserved),
 		State:  stateRecord("c-1", 1, `{}`),
@@ -170,25 +206,29 @@ func TestStoreRepeatedObservationOfSameCandleReturnsErrAlreadyRecorded(t *testin
 
 func TestStoreRollsBackWholeTransactionOnRecommendationIDConflict(t *testing.T) {
 	database := postgrestest.New(t)
+
 	ctx := context.Background()
 	if err := database.Store.SaveDecision(ctx, decision("c-1", "rec-1", "evt-1", 1, `{"v":1}`)); err != nil {
 		t.Fatalf("save decision: %v", err)
 	}
 
 	err := database.Store.SaveDecision(ctx, decision("c-2", "rec-1", "evt-2", 2, `{"v":2}`))
-
 	if err == nil {
 		t.Fatalf("expected the recommendation_id conflict to fail")
 	}
+
 	if errors.Is(err, ledger.ErrAlreadyRecorded) || errors.Is(err, ledger.ErrUnavailable) {
 		t.Fatalf("expected a plain permanent error, got %v", err)
 	}
+
 	if _, found, _ := database.Store.FindCandle(ctx, "c-2"); found {
 		t.Fatalf("expected the candle insert to be rolled back")
 	}
+
 	if count(t, database, "candles") != 1 || count(t, database, "recommendations") != 1 {
 		t.Fatalf("expected nothing from the failed transaction to remain")
 	}
+
 	state, _, _ := database.Store.LoadState(ctx, storeKey)
 	if state.LastSourceEventID != "c-1" {
 		t.Fatalf("expected the state upsert to be rolled back, got %+v", state)
@@ -197,6 +237,7 @@ func TestStoreRollsBackWholeTransactionOnRecommendationIDConflict(t *testing.T) 
 
 func TestStoreRollsBackStateWhenObservationCandleIsRejected(t *testing.T) {
 	database := postgrestest.New(t)
+
 	ctx := context.Background()
 	if err := database.Store.SaveDecision(ctx, decision("c-1", "rec-1", "evt-1", 1, `{"v":1}`)); err != nil {
 		t.Fatalf("save decision: %v", err)
@@ -218,6 +259,7 @@ func TestStoreRollsBackStateWhenObservationCandleIsRejected(t *testing.T) {
 
 func TestStoreSaveObservationRecordsObservedCandleAndUpdatesState(t *testing.T) {
 	database := postgrestest.New(t)
+
 	ctx := context.Background()
 	if err := database.Store.SaveDecision(ctx, decision("c-1", "rec-1", "evt-1", 1, `{"v":1}`)); err != nil {
 		t.Fatalf("save decision: %v", err)
@@ -232,13 +274,15 @@ func TestStoreSaveObservationRecordsObservedCandleAndUpdatesState(t *testing.T) 
 	}
 
 	processed, found, err := database.Store.FindCandle(ctx, "c-2")
-	if err != nil || !found || processed.Disposition != ledger.DispositionObserved || len(processed.Envelope) != 0 || processed.Published {
+	if err != nil || !found || processed.Disposition != ledger.DispositionObserved || processed.Recommendation.EventID != "" || processed.Published {
 		t.Fatalf("expected an observed candle without a recommendation, got %+v found=%v err=%v", processed, found, err)
 	}
+
 	state, _, _ := database.Store.LoadState(ctx, storeKey)
 	if state.LastSequenceNumber != 2 || state.LastSourceEventID != "c-2" {
 		t.Fatalf("expected the state to move to c-2, got %+v", state)
 	}
+
 	if count(t, database, "recommendations") != 1 || count(t, database, "strategy_state") != 1 {
 		t.Fatalf("expected one recommendation and one state row")
 	}
@@ -261,15 +305,18 @@ func TestStoreLoadStateAndLoadStates(t *testing.T) {
 	if _, found, err := database.Store.LoadState(ctx, storeKey); err != nil || found {
 		t.Fatalf("expected no state on an empty database, got found=%v err=%v", found, err)
 	}
+
 	if states, err := database.Store.LoadStates(ctx); err != nil || len(states) != 0 {
 		t.Fatalf("expected no states on an empty database, got %v err=%v", states, err)
 	}
 
 	other := decision("c-2", "rec-2", "evt-2", 2, `{"v":2}`)
-	other.Candle.Ticker, other.Recommendation.Ticker, other.State.Key = "GAZP", "GAZP", strategy.SeriesKey{RunID: "run-1", Ticker: "GAZP"}
+	other.Candle.Ticker, other.Recommendation.Ticker, other.State.Key = "GAZP", "GAZP", market.SeriesKey{RunID: "run-1", Ticker: "GAZP"}
+
 	if err := database.Store.SaveDecision(ctx, decision("c-1", "rec-1", "evt-1", 1, `{"v":1}`)); err != nil {
 		t.Fatalf("save first: %v", err)
 	}
+
 	if err := database.Store.SaveDecision(ctx, other); err != nil {
 		t.Fatalf("save second: %v", err)
 	}
@@ -278,6 +325,7 @@ func TestStoreLoadStateAndLoadStates(t *testing.T) {
 	if err != nil || len(states) != 2 {
 		t.Fatalf("expected two states, got %v err=%v", states, err)
 	}
+
 	if states[0].Key.Ticker != "GAZP" || states[1].Key.Ticker != "SBER" {
 		t.Fatalf("expected states ordered by key, got %+v", states)
 	}
@@ -294,6 +342,7 @@ func TestStoreLastProcessedSequenceNumberFollowsProcessingOrder(t *testing.T) {
 	if err := database.Store.SaveDecision(ctx, decision("c-1", "rec-1", "evt-1", 10, `{}`)); err != nil {
 		t.Fatalf("save first: %v", err)
 	}
+
 	if err := database.Store.SaveObservation(ctx, ledger.ObservationRecord{
 		Candle: candleRecord("c-2", 4, ledger.DispositionObserved),
 		State:  stateRecord("c-2", 4, `{}`),
@@ -310,15 +359,18 @@ func TestStoreLastProcessedSequenceNumberFollowsProcessingOrder(t *testing.T) {
 func TestStoreLeavesNoRecommendationWithoutCandle(t *testing.T) {
 	database := postgrestest.New(t)
 	ctx := context.Background()
+
 	for i := 1; i <= 3; i++ {
 		id := fmt.Sprintf("c-%d", i)
 		if err := database.Store.SaveDecision(ctx, decision(id, "rec-"+id, "evt-"+id, int64(i), `{}`)); err != nil {
 			t.Fatalf("save %s: %v", id, err)
 		}
 	}
+
 	_ = database.Store.SaveDecision(ctx, decision("c-9", "rec-c-1", "evt-c-9", 9, `{}`))
 
 	var orphans int
+
 	err := database.DB.Pool().QueryRow(ctx, `
 select count(*) from recommendations r left join candles c using (source_event_id) where c.source_event_id is null`).Scan(&orphans)
 
@@ -329,12 +381,14 @@ select count(*) from recommendations r left join candles c using (source_event_i
 
 func TestStoreKeepsSecretKeyOutOfTheTable(t *testing.T) {
 	database := postgrestest.New(t)
+
 	ctx := context.Background()
 	if err := database.Store.SaveDecision(ctx, decision("c-1", "rec-1", "evt-1", 1, `{}`)); err != nil {
 		t.Fatalf("save decision: %v", err)
 	}
 
 	var secret string
+
 	err := database.DB.Pool().QueryRow(ctx, `select envelope -> 'payload' ->> 'secretKey' from recommendations`).Scan(&secret)
 
 	if err != nil || secret != "" {
@@ -349,6 +403,7 @@ func TestStoreAllowsSeveralCandlesForOneSeriesAndSequenceNumber(t *testing.T) {
 	if err := database.Store.SaveDecision(ctx, decision("c-1", "rec-1", "evt-1", 1, `{}`)); err != nil {
 		t.Fatalf("save first: %v", err)
 	}
+
 	if err := database.Store.SaveDecision(ctx, decision("c-1-rerun", "rec-2", "evt-2", 1, `{}`)); err != nil {
 		t.Fatalf("a rerun of the same run with another eventId must be accepted: %v", err)
 	}
@@ -356,6 +411,7 @@ func TestStoreAllowsSeveralCandlesForOneSeriesAndSequenceNumber(t *testing.T) {
 
 func TestStoreTimeoutIsReportedAsUnavailable(t *testing.T) {
 	database := postgrestest.New(t)
+
 	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
 	defer cancel()
 
@@ -371,7 +427,6 @@ func TestStoreStoppedPoolIsNotMistakenForUnavailable(t *testing.T) {
 	database.DB.Close()
 
 	err := database.Store.SaveDecision(context.Background(), decision("c-1", "rec-1", "evt-1", 1, `{}`))
-
 	if err == nil {
 		t.Fatalf("expected an error from a closed pool")
 	}

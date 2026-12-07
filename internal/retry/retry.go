@@ -14,9 +14,11 @@ func Backoff(attempt int, min, max time.Duration) time.Duration {
 	if min <= 0 {
 		min = defaultBackoffMin
 	}
+
 	if max <= 0 {
 		max = defaultBackoffMax
 	}
+
 	d := min
 	for i := 1; i < attempt; i++ {
 		d *= 2
@@ -24,9 +26,11 @@ func Backoff(attempt int, min, max time.Duration) time.Duration {
 			return max
 		}
 	}
+
 	if d > max {
 		return max
 	}
+
 	return d
 }
 

@@ -26,12 +26,15 @@ func classify(operation string, err error) error {
 	if err == nil {
 		return nil
 	}
+
 	if isDuplicateCandle(err) {
 		return fmt.Errorf("postgres: %s: %w", operation, ledger.ErrAlreadyRecorded)
 	}
+
 	if isUnavailable(err) {
 		return fmt.Errorf("postgres: %s: %w: %w", operation, ledger.ErrUnavailable, err)
 	}
+
 	return fmt.Errorf("postgres: %s: %w", operation, err)
 }
 
@@ -39,9 +42,11 @@ func classifyMigration(operation string, err error) error {
 	if err == nil {
 		return nil
 	}
+
 	if isMigrationUnavailable(err) {
 		return fmt.Errorf("postgres: %s: %w: %w", operation, ledger.ErrUnavailable, err)
 	}
+
 	return fmt.Errorf("postgres: %s: %w", operation, err)
 }
 
@@ -50,6 +55,7 @@ func isMigrationUnavailable(err error) bool {
 	if errors.As(err, &dirty) {
 		return false
 	}
+
 	if isUnavailable(err) {
 		return true
 	}
@@ -58,12 +64,15 @@ func isMigrationUnavailable(err error) bool {
 	if errors.As(err, &pointer) && isUnavailable(pointer.OrigErr) {
 		return true
 	}
+
 	var value database.Error
+
 	return errors.As(err, &value) && isUnavailable(value.OrigErr)
 }
 
 func isDuplicateCandle(err error) bool {
 	var pgErr *pgconn.PgError
+
 	return errors.As(err, &pgErr) && pgErr.Code == uniqueViolationCode && pgErr.ConstraintName == candlesPrimaryKey
 }
 
@@ -83,6 +92,7 @@ func isUnavailable(err error) bool {
 	}
 
 	var netErr net.Error
+
 	return errors.As(err, &netErr) || pgconn.Timeout(err)
 }
 
@@ -90,6 +100,7 @@ func unavailableSQLState(code string) bool {
 	if len(code) < 2 {
 		return false
 	}
+
 	switch code[:2] {
 	case connectionClass, operatorClass, insufficientResClass:
 		return true

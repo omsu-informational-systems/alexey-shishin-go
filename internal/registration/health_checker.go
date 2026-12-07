@@ -19,6 +19,7 @@ type HealthChecker struct {
 func NewHealthChecker() *HealthChecker {
 	c := &HealthChecker{}
 	c.state.Store(registrationState{status: health.StatusUNKNOWN})
+
 	return c
 }
 
@@ -36,5 +37,6 @@ func (c *HealthChecker) MarkRejected(reason string) {
 
 func (c *HealthChecker) Check(ctx context.Context) (health.Status, string) {
 	s := c.state.Load().(registrationState)
+
 	return s.status, s.details
 }

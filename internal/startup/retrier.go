@@ -37,6 +37,7 @@ func (r *Retrier) Do(ctx context.Context, operation string, call func() error) e
 			"attempt", attempt,
 			"error", err.Error(),
 		)
+
 		if sleepErr := r.sleep(ctx, retry.Backoff(attempt, unavailableBackoffMin, unavailableBackoffMax)); sleepErr != nil {
 			return fmt.Errorf("%s: retry aborted: %w", operation, err)
 		}

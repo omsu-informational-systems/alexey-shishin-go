@@ -1,0 +1,40 @@
+{
+  "eventId": "f0e81856-379b-40c1-b57c-551fff621cf5",
+  "eventType": "strategy.recommendation.created",
+  "schemaVersion": "1.0",
+  "occurredAt": "2026-12-01T10:00:00.5Z",
+  "correlationId": "corr-golden",
+  "causationId": "candle-event-fixed",
+  "producer": "vwap-reversion",
+  "payload": {
+    "recommendationId": "1bd78942-6576-4de5-8108-fd1bdc514a2c",
+    "sourceEventId": "candle-event-fixed",
+    "runId": "run-golden",
+    "sequenceNumber": 42,
+    "instrument": "GOLD",
+    "secretKey": "secret-xyz",
+    "strategyId": "strat-1",
+    "accountId": "acc-1",
+    "groupId": "group-1",
+    "signal": "BUY",
+    "confidence": 0.5,
+    "suggestedQuantity": 2,
+    "dataQuality": "OK",
+    "reason": "golden fixture decision",
+    "processingTimeMs": 0,
+    "metadata": {
+      "candleTime": "2026-12-01T10:00:00Z",
+      "close": 60,
+      "deviation": -0.307692,
+      "entryThreshold": 0.2,
+      "exitThreshold": 0.1,
+      "position": 0,
+      "positionAfter": 2,
+      "rule": "ENTRY_BUY",
+      "strategy": "vwap-reversion",
+      "vwap": 86.666667,
+      "windowFrom": "2026-12-01T09:58:00Z",
+      "windowSize": 3
+    }
+  }
+}

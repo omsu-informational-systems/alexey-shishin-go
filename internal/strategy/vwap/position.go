@@ -1,6 +1,8 @@
 package vwap
 
-import "github.com/omsu-informational-systems/alexey-shishin/internal/events"
+import (
+	"github.com/omsu-informational-systems/alexey-shishin/internal/strategy"
+)
 
 const (
 	positionSideLong  = "LONG"
@@ -19,12 +21,12 @@ func positionSide(lots int) string {
 	}
 }
 
-func closingSignal(lots int) string {
+func closingSignal(lots int) strategy.Signal {
 	switch {
 	case lots > 0:
-		return events.SignalSell
+		return strategy.SignalSell
 	case lots < 0:
-		return events.SignalBuy
+		return strategy.SignalBuy
 	default:
 		return ""
 	}
@@ -34,5 +36,6 @@ func closingQuantity(lots int) int {
 	if lots < 0 {
 		return -lots
 	}
+
 	return lots
 }

@@ -1,14 +1,15 @@
 package strategy
 
-import "encoding/json"
+import (
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
+)
 
-type SeriesKey struct {
-	RunID  string
-	Ticker string
+type State interface {
+	StrategyName() string
 }
 
 type StateSnapshot struct {
-	Key      SeriesKey
+	Key      market.SeriesKey
 	Strategy string
-	Data     json.RawMessage
+	State    State
 }

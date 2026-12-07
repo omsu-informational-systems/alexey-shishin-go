@@ -1,0 +1,10 @@
+{
+  "secretKey": "golden-secret",
+  "accountId": "acc-golden",
+  "accountName": "Golden Account",
+  "groupId": "group-golden",
+  "strategyId": "strat-golden",
+  "strategyName": "vwap-reversion",
+  "serviceName": "vwap-reversion",
+  "description": "golden fixture account"
+}

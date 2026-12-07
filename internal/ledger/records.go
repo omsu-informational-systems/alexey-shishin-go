@@ -1,11 +1,10 @@
 package ledger
 
 import (
-	"encoding/json"
 	"errors"
 	"time"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/events"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/strategy"
 )
 
@@ -24,12 +23,22 @@ type CandleRecord struct {
 	CorrelationID  string
 	OccurredAt     time.Time
 	RunID          string
+	GroupID        string
 	Ticker         string
+	FIGI           string
+	Currency       string
+	LotSize        int
+	Timeframe      string
 	SequenceNumber int64
 	CandleTime     time.Time
 	TradingDate    string
 	SessionPhase   string
-	Payload        json.RawMessage
+	Open           string
+	High           string
+	Low            string
+	Close          string
+	Volume         int64
+	IsWarmup       bool
 	Disposition    string
 }
 
@@ -37,6 +46,14 @@ type RecommendationRecord struct {
 	RecommendationID  string
 	EventID           string
 	SourceEventID     string
+	CorrelationID     string
+	CausationID       string
+	OccurredAt        time.Time
+	ProcessingTime    time.Duration
+	Producer          string
+	AccountID         string
+	StrategyID        string
+	GroupID           string
 	RunID             string
 	Ticker            string
 	SequenceNumber    int64
@@ -45,13 +62,15 @@ type RecommendationRecord struct {
 	SuggestedQuantity int
 	DataQuality       string
 	Reason            string
-	Envelope          json.RawMessage
+	Metadata          map[string]any
 }
 
+type State = strategy.State
+
 type StateRecord struct {
-	Key                strategy.SeriesKey
+	Key                market.SeriesKey
 	Strategy           string
-	State              json.RawMessage
+	State              State
 	LastSequenceNumber int64
 	LastSourceEventID  string
 }
@@ -68,11 +87,11 @@ type ObservationRecord struct {
 }
 
 type Processed struct {
-	Disposition string
-	Envelope    json.RawMessage
-	Published   bool
+	Disposition    string
+	Recommendation RecommendationRecord
+	Published      bool
 }
 
-func seriesKeyOf(payload events.CandleClosedPayload) strategy.SeriesKey {
-	return strategy.SeriesKey{RunID: payload.RunID, Ticker: payload.Instrument.Ticker}
+func seriesKeyOf(candle *market.Candle) market.SeriesKey {
+	return market.SeriesKey{RunID: candle.RunID(), Ticker: candle.Instrument().Ticker}
 }

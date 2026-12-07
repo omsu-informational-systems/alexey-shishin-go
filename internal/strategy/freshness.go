@@ -5,11 +5,11 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/events"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
 )
 
 type candleHandler interface {
-	HandleCandle(ctx context.Context, env events.Envelope, payload events.CandleClosedPayload) error
+	HandleCandle(ctx context.Context, cc market.CandleClosed) error
 }
 
 type FreshnessGuard struct {
@@ -24,6 +24,7 @@ func (g *FreshnessGuard) log() *slog.Logger {
 	if g.Logger != nil {
 		return g.Logger
 	}
+
 	return slog.Default()
 }
 
@@ -31,30 +32,34 @@ func (g *FreshnessGuard) clockNow() time.Time {
 	if g.Clock != nil {
 		return g.Clock.Now()
 	}
+
 	return time.Now()
 }
 
-func (g *FreshnessGuard) HandleCandle(ctx context.Context, env events.Envelope, payload events.CandleClosedPayload) error {
+func (g *FreshnessGuard) HandleCandle(ctx context.Context, cc market.CandleClosed) error {
 	if g.MaxAge <= 0 {
-		return g.Next.HandleCandle(ctx, env, payload)
+		return g.Next.HandleCandle(ctx, cc)
 	}
 
-	age := g.clockNow().Sub(env.OccurredAt)
+	age := g.clockNow().Sub(cc.OccurredAt())
 	if age <= g.MaxAge {
-		return g.Next.HandleCandle(ctx, env, payload)
+		return g.Next.HandleCandle(ctx, cc)
 	}
 
+	candle := cc.Candle()
 	g.log().Warn("stale candle, recommendation skipped",
-		"eventId", env.EventID,
-		"correlationId", env.CorrelationID,
-		"runId", payload.RunID,
-		"ticker", payload.Instrument.Ticker,
-		"sequenceNumber", payload.SequenceNumber,
+		"eventId", cc.EventID(),
+		"correlationId", cc.CorrelationID(),
+		"runId", candle.RunID(),
+		"ticker", candle.Instrument().Ticker,
+		"sequenceNumber", candle.SequenceNumber(),
 		"candleAgeMs", age.Milliseconds(),
 		"maxCandleAgeMs", g.MaxAge.Milliseconds(),
 	)
+
 	if g.OnStale != nil {
-		return g.OnStale.HandleCandle(ctx, env, payload)
+		return g.OnStale.HandleCandle(ctx, cc)
 	}
+
 	return nil
 }

@@ -5,20 +5,21 @@ import (
 	"log/slog"
 	"sync"
 
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/strategy"
 )
 
 type snapshotter interface {
-	Snapshot(key strategy.SeriesKey) (strategy.StateSnapshot, error)
+	Snapshot(key market.SeriesKey) (strategy.StateSnapshot, error)
 }
 
 type seriesHolder interface {
 	stateRestorer
-	Forget(key strategy.SeriesKey)
+	Forget(key market.SeriesKey)
 }
 
 type stateLoader interface {
-	LoadState(ctx context.Context, key strategy.SeriesKey) (StateRecord, bool, error)
+	LoadState(ctx context.Context, key market.SeriesKey) (StateRecord, bool, error)
 }
 
 type SeriesSync struct {
@@ -27,7 +28,7 @@ type SeriesSync struct {
 	logger *slog.Logger
 
 	mu    sync.Mutex
-	dirty map[strategy.SeriesKey]struct{}
+	dirty map[market.SeriesKey]struct{}
 }
 
 func NewSeriesSync(holder seriesHolder, loader stateLoader, logger *slog.Logger) *SeriesSync {
@@ -35,7 +36,7 @@ func NewSeriesSync(holder seriesHolder, loader stateLoader, logger *slog.Logger)
 		holder: holder,
 		loader: loader,
 		logger: logger,
-		dirty:  make(map[strategy.SeriesKey]struct{}),
+		dirty:  make(map[market.SeriesKey]struct{}),
 	}
 }
 
@@ -43,30 +44,35 @@ func (s *SeriesSync) log() *slog.Logger {
 	if s.logger != nil {
 		return s.logger
 	}
+
 	return slog.Default()
 }
 
-func (s *SeriesSync) markDirty(key strategy.SeriesKey) {
+func (s *SeriesSync) markDirty(key market.SeriesKey) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	s.dirty[key] = struct{}{}
 	s.holder.Forget(key)
 }
 
-func (s *SeriesSync) isDirty(key strategy.SeriesKey) bool {
+func (s *SeriesSync) isDirty(key market.SeriesKey) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	_, dirty := s.dirty[key]
+
 	return dirty
 }
 
-func (s *SeriesSync) clean(key strategy.SeriesKey) {
+func (s *SeriesSync) clean(key market.SeriesKey) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	delete(s.dirty, key)
 }
 
-func (s *SeriesSync) ensure(ctx context.Context, key strategy.SeriesKey) error {
+func (s *SeriesSync) ensure(ctx context.Context, key market.SeriesKey) error {
 	if !s.isDirty(key) {
 		return nil
 	}
@@ -75,8 +81,9 @@ func (s *SeriesSync) ensure(ctx context.Context, key strategy.SeriesKey) error {
 	if err != nil {
 		return err
 	}
+
 	if found {
-		snapshot := strategy.StateSnapshot{Key: record.Key, Strategy: record.Strategy, Data: record.State}
+		snapshot := strategy.StateSnapshot{Key: record.Key, Strategy: record.Strategy, State: record.State}
 		if err := s.holder.Restore(snapshot); err != nil {
 			s.log().Warn("strategy state record skipped during resync",
 				"runId", key.RunID,
@@ -87,5 +94,6 @@ func (s *SeriesSync) ensure(ctx context.Context, key strategy.SeriesKey) error {
 	}
 
 	s.clean(key)
+
 	return nil
 }

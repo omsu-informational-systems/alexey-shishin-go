@@ -1,0 +1,373 @@
+{
+  "steps": [
+    {
+      "index": 0,
+      "decision": {
+        "Signal": "HOLD",
+        "Confidence": 0,
+        "SuggestedQuantity": 0,
+        "DataQuality": "OK",
+        "Reason": "прогрев: 1 из 3 свечей, isWarmup=true, фаза=MAIN_SESSION_WARMUP, дата=2026-01-05",
+        "Metadata": {
+          "candleTime": "2026-01-05T10:00:00Z",
+          "minCandles": 3,
+          "position": 0,
+          "positionAfter": 0,
+          "rule": "WARMUP",
+          "sessionPhase": "MAIN_SESSION_WARMUP",
+          "strategy": "vwap-reversion",
+          "tradingDate": "2026-01-05",
+          "warmup": true,
+          "windowCapacity": 5,
+          "windowFrom": "2026-01-05T10:00:00Z",
+          "windowSize": 1
+        }
+      }
+    },
+    {
+      "index": 1,
+      "decision": {
+        "Signal": "HOLD",
+        "Confidence": 0,
+        "SuggestedQuantity": 0,
+        "DataQuality": "OK",
+        "Reason": "прогрев: 2 из 3 свечей, isWarmup=false, фаза=MAIN_SESSION, дата=2026-01-05",
+        "Metadata": {
+          "candleTime": "2026-01-05T10:01:00Z",
+          "minCandles": 3,
+          "position": 0,
+          "positionAfter": 0,
+          "rule": "WARMUP",
+          "sessionPhase": "MAIN_SESSION",
+          "strategy": "vwap-reversion",
+          "tradingDate": "2026-01-05",
+          "warmup": true,
+          "windowCapacity": 5,
+          "windowFrom": "2026-01-05T10:00:00Z",
+          "windowSize": 2
+        }
+      }
+    },
+    {
+      "index": 2,
+      "decision": {
+        "Signal": "HOLD",
+        "Confidence": 0,
+        "SuggestedQuantity": 0,
+        "DataQuality": "OK",
+        "Reason": "нет сигнала: close=100.200000, vwap=100.133333, отклонение=0.000666 внутри порога входа 0.010000, фаза=MAIN_SESSION, дата=2026-01-05",
+        "Metadata": {
+          "candleTime": "2026-01-05T10:02:00Z",
+          "minCandles": 3,
+          "position": 0,
+          "positionAfter": 0,
+          "rule": "NO_SIGNAL",
+          "sessionPhase": "MAIN_SESSION",
+          "strategy": "vwap-reversion",
+          "tradingDate": "2026-01-05",
+          "warmup": false,
+          "windowCapacity": 5,
+          "windowFrom": "2026-01-05T10:00:00Z",
+          "windowSize": 3
+        }
+      }
+    },
+    {
+      "index": 3,
+      "decision": {
+        "Signal": "BUY",
+        "Confidence": 0.7390531229162018,
+        "SuggestedQuantity": 1,
+        "DataQuality": "OK",
+        "Reason": "вход BUY: close=98.500000, vwap=99.977778, отклонение=-0.014781 превышает порог входа 0.010000, фаза=MAIN_SESSION, дата=2026-01-05",
+        "Metadata": {
+          "candleTime": "2026-01-05T10:03:00Z",
+          "close": 98.5,
+          "deviation": -0.014781,
+          "entryThreshold": 0.01,
+          "exitThreshold": 0.003,
+          "minCandles": 3,
+          "position": 0,
+          "positionAfter": 1,
+          "rule": "ENTRY_BUY",
+          "sessionPhase": "MAIN_SESSION",
+          "strategy": "vwap-reversion",
+          "tradingDate": "2026-01-05",
+          "vwap": 99.977778,
+          "warmup": false,
+          "windowCapacity": 5,
+          "windowFrom": "2026-01-05T10:00:00Z",
+          "windowSize": 4
+        }
+      }
+    },
+    {
+      "index": 4,
+      "decision": {
+        "Signal": "HOLD",
+        "Confidence": 0,
+        "SuggestedQuantity": 0,
+        "DataQuality": "OK",
+        "Reason": "удержание позиции LONG: close=98.400000, vwap=99.516667, отклонение=-0.011221 не достигло порога выхода 0.003000, фаза=MAIN_SESSION, дата=2026-01-05",
+        "Metadata": {
+          "candleTime": "2026-01-05T10:04:00Z",
+          "minCandles": 3,
+          "position": 1,
+          "positionAfter": 1,
+          "rule": "HOLD_POSITION",
+          "sessionPhase": "MAIN_SESSION",
+          "strategy": "vwap-reversion",
+          "tradingDate": "2026-01-05",
+          "warmup": false,
+          "windowCapacity": 5,
+          "windowFrom": "2026-01-05T10:00:00Z",
+          "windowSize": 5
+        }
+      }
+    },
+    {
+      "index": 5,
+      "decision": {
+        "Signal": "SELL",
+        "Confidence": 1,
+        "SuggestedQuantity": 1,
+        "DataQuality": "OK",
+        "Reason": "возврат к vwap: close=99.200000, vwap=99.184615, отклонение=0.000155 вернулось за порог выхода 0.003000, фаза=MAIN_SESSION, дата=2026-01-05",
+        "Metadata": {
+          "candleTime": "2026-01-05T10:05:00Z",
+          "close": 99.2,
+          "deviation": 0.000155,
+          "exitThreshold": 0.003,
+          "minCandles": 3,
+          "position": 1,
+          "positionAfter": 0,
+          "positionEffect": "CLOSE",
+          "rule": "EXIT_REVERSION",
+          "sessionPhase": "MAIN_SESSION",
+          "strategy": "vwap-reversion",
+          "targetPosition": 0,
+          "tradingDate": "2026-01-05",
+          "vwap": 99.184615,
+          "warmup": false,
+          "windowCapacity": 5,
+          "windowFrom": "2026-01-05T10:01:00Z",
+          "windowSize": 5
+        }
+      }
+    },
+    {
+      "index": 6,
+      "decision": {
+        "Signal": "SELL",
+        "Confidence": 1,
+        "SuggestedQuantity": 1,
+        "DataQuality": "OK",
+        "Reason": "вход SELL: close=101.900000, vwap=99.211905, отклонение=0.027094 превышает порог входа 0.010000, фаза=MAIN_SESSION, дата=2026-01-05",
+        "Metadata": {
+          "candleTime": "2026-01-05T10:06:00Z",
+          "close": 101.9,
+          "deviation": 0.027094,
+          "entryThreshold": 0.01,
+          "exitThreshold": 0.003,
+          "minCandles": 3,
+          "position": 0,
+          "positionAfter": -1,
+          "rule": "ENTRY_SELL",
+          "sessionPhase": "MAIN_SESSION",
+          "strategy": "vwap-reversion",
+          "tradingDate": "2026-01-05",
+          "vwap": 99.211905,
+          "warmup": false,
+          "windowCapacity": 5,
+          "windowFrom": "2026-01-05T10:02:00Z",
+          "windowSize": 5
+        }
+      }
+    },
+    {
+      "index": 7,
+      "decision": {
+        "Signal": "HOLD",
+        "Confidence": 0,
+        "SuggestedQuantity": 0,
+        "DataQuality": "OK",
+        "Reason": "удержание позиции SHORT: close=101.800000, vwap=99.486667, отклонение=0.023253 не достигло порога выхода 0.003000, фаза=MAIN_SESSION, дата=2026-01-05",
+        "Metadata": {
+          "candleTime": "2026-01-05T10:07:00Z",
+          "minCandles": 3,
+          "position": -1,
+          "positionAfter": -1,
+          "rule": "HOLD_POSITION",
+          "sessionPhase": "MAIN_SESSION",
+          "strategy": "vwap-reversion",
+          "tradingDate": "2026-01-05",
+          "warmup": false,
+          "windowCapacity": 5,
+          "windowFrom": "2026-01-05T10:03:00Z",
+          "windowSize": 5
+        }
+      }
+    },
+    {
+      "index": 8,
+      "decision": {
+        "Signal": "BUY",
+        "Confidence": 1,
+        "SuggestedQuantity": 1,
+        "DataQuality": "OK",
+        "Reason": "принудительное закрытие позиции SHORT (1 лотов): фаза=FLATTEN, дата=2026-01-05, правило=EXIT_FLATTEN",
+        "Metadata": {
+          "candleTime": "2026-01-05T10:08:00Z",
+          "minCandles": 3,
+          "position": -1,
+          "positionAfter": 0,
+          "positionEffect": "CLOSE",
+          "rule": "EXIT_FLATTEN",
+          "sessionPhase": "FLATTEN",
+          "strategy": "vwap-reversion",
+          "targetPosition": 0,
+          "tradingDate": "2026-01-05",
+          "warmup": false,
+          "windowCapacity": 5,
+          "windowFrom": "2026-01-05T10:04:00Z",
+          "windowSize": 5
+        }
+      }
+    },
+    {
+      "index": 9,
+      "decision": {
+        "Signal": "HOLD",
+        "Confidence": 0,
+        "SuggestedQuantity": 0,
+        "DataQuality": "DEGRADED",
+        "Reason": "некорректные данные свечи: vwap: parse close: not a number: \"bad\"",
+        "Metadata": {
+          "rule": "DEGRADED_INPUT",
+          "strategy": "vwap-reversion"
+        }
+      }
+    },
+    {
+      "index": 10,
+      "decision": {
+        "Signal": "HOLD",
+        "Confidence": 0,
+        "SuggestedQuantity": 0,
+        "DataQuality": "DEGRADED",
+        "Reason": "время свечи 2026-01-05 10:04:00 +0000 UTC раньше последней обработанной 2026-01-05 10:08:00 +0000 UTC",
+        "Metadata": {
+          "rule": "DEGRADED_ORDER",
+          "strategy": "vwap-reversion"
+        }
+      }
+    },
+    {
+      "index": 11,
+      "decision": {
+        "Signal": "HOLD",
+        "Confidence": 0,
+        "SuggestedQuantity": 0,
+        "DataQuality": "OK",
+        "Reason": "нет сигнала: close=100.100000, vwap=100.216667, отклонение=-0.001164 внутри порога входа 0.010000, фаза=MAIN_SESSION, дата=2026-01-05",
+        "Metadata": {
+          "candleTime": "2026-01-05T10:10:00Z",
+          "minCandles": 3,
+          "position": 0,
+          "positionAfter": 0,
+          "rule": "NO_SIGNAL",
+          "sessionPhase": "MAIN_SESSION",
+          "strategy": "vwap-reversion",
+          "tradingDate": "2026-01-05",
+          "warmup": false,
+          "windowCapacity": 5,
+          "windowFrom": "2026-01-05T10:05:00Z",
+          "windowSize": 5
+        }
+      }
+    },
+    {
+      "index": 12,
+      "decision": {
+        "Signal": "HOLD",
+        "Confidence": 0,
+        "SuggestedQuantity": 0,
+        "DataQuality": "OK",
+        "Reason": "прогрев: 1 из 3 свечей, isWarmup=false, фаза=OUTSIDE_MAIN_SESSION, дата=2026-01-06",
+        "Metadata": {
+          "candleTime": "2026-01-05T10:11:00Z",
+          "minCandles": 3,
+          "position": 0,
+          "positionAfter": 0,
+          "rule": "WARMUP",
+          "sessionPhase": "OUTSIDE_MAIN_SESSION",
+          "strategy": "vwap-reversion",
+          "tradingDate": "2026-01-06",
+          "warmup": true,
+          "windowCapacity": 5,
+          "windowFrom": "2026-01-05T10:11:00Z",
+          "windowSize": 1
+        }
+      }
+    }
+  ],
+  "snapshot": {
+    "Key": {
+      "RunID": "run-1",
+      "Ticker": "SBER"
+    },
+    "Strategy": "vwap-reversion",
+    "Data": {
+      "version": 1,
+      "windowCapacity": 5,
+      "params": {
+        "window": 5,
+        "minCandles": 3,
+        "entryDeviation": 0.01,
+        "exitDeviation": 0.003,
+        "entryLots": 1,
+        "allowShort": true
+      },
+      "day": {
+        "initialized": true,
+        "tradingDate": "2026-01-06",
+        "lastCandleTime": "2026-01-05T10:11:00Z",
+        "hasLastCandle": true,
+        "bars": [
+          {
+            "candleTime": "2026-01-05T10:11:00Z",
+            "typicalPrice": 100,
+            "close": 100,
+            "volume": 1000
+          }
+        ]
+      },
+      "position": 0,
+      "positionDate": "",
+      "memo": {
+        "candleTime": "2026-01-05T10:11:00Z",
+        "decision": {
+          "signal": "HOLD",
+          "confidence": 0,
+          "suggestedQuantity": 0,
+          "dataQuality": "OK",
+          "reason": "прогрев: 1 из 3 свечей, isWarmup=false, фаза=OUTSIDE_MAIN_SESSION, дата=2026-01-06",
+          "metadata": {
+            "candleTime": "2026-01-05T10:11:00Z",
+            "minCandles": 3,
+            "position": 0,
+            "positionAfter": 0,
+            "rule": "WARMUP",
+            "sessionPhase": "OUTSIDE_MAIN_SESSION",
+            "strategy": "vwap-reversion",
+            "tradingDate": "2026-01-06",
+            "warmup": true,
+            "windowCapacity": 5,
+            "windowFrom": "2026-01-05T10:11:00Z",
+            "windowSize": 1
+          }
+        }
+      }
+    }
+  }
+}

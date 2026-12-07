@@ -6,7 +6,10 @@ import (
 	"time"
 
 	"github.com/omsu-informational-systems/alexey-shishin/internal/account"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/clock"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/events"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/events/heartbeatevents"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/ids"
 )
 
 const (
@@ -16,6 +19,14 @@ const (
 
 type publisher interface {
 	Produce(ctx context.Context, topic, key string, event events.Envelope) error
+}
+
+type envelopeFactory interface {
+	New(eventType, correlationID, producer string, causationID *string, payload any) events.Envelope
+}
+
+type idSource interface {
+	NewID() string
 }
 
 type candleCounters interface {
@@ -38,6 +49,9 @@ type Heartbeat struct {
 	Recommendations recommendationCounter
 	Metadata        map[string]string
 	Logger          *slog.Logger
+	Clock           clock.Clock
+	Envelopes       envelopeFactory
+	IDs             idSource
 
 	newTicker func(time.Duration) (<-chan time.Time, func())
 }
@@ -46,7 +60,42 @@ func (h *Heartbeat) log() *slog.Logger {
 	if h.Logger != nil {
 		return h.Logger
 	}
+
 	return slog.Default()
+}
+
+func (h *Heartbeat) clockOrDefault() clock.Clock {
+	if h.Clock != nil {
+		return h.Clock
+	}
+
+	return clock.System()
+}
+
+func (h *Heartbeat) now() time.Time {
+	return h.clockOrDefault().Now()
+}
+
+func (h *Heartbeat) envelopeFactoryOrDefault() envelopeFactory {
+	if h.Envelopes != nil {
+		return h.Envelopes
+	}
+
+	return events.EnvelopeFactory{Clock: h.clockOrDefault(), IDs: h.idSourceOrDefault()}
+}
+
+func (h *Heartbeat) idSourceOrDefault() idSource {
+	if h.IDs != nil {
+		return h.IDs
+	}
+
+	return systemIDSource{}
+}
+
+type systemIDSource struct{}
+
+func (systemIDSource) NewID() string {
+	return ids.NewV4()
 }
 
 func (h *Heartbeat) Run(ctx context.Context) {
@@ -72,34 +121,43 @@ func (h *Heartbeat) tickerFor(interval time.Duration) (<-chan time.Time, func())
 	if h.newTicker != nil {
 		return h.newTicker(interval)
 	}
+
 	ticker := time.NewTicker(interval)
+
 	return ticker.C, ticker.Stop
 }
 
 func (h *Heartbeat) send(ctx context.Context) {
-	payload := events.HeartbeatPayload{
-		SecretKey:   h.Identity.SecretKey,
-		AccountID:   h.Identity.AccountID,
-		GroupID:     h.Identity.GroupID,
-		StrategyID:  h.Identity.StrategyID,
-		ServiceName: h.Identity.ServiceName,
+	payload := heartbeatevents.HeartbeatPayload{
+		SecretKey:   h.Identity.SecretKey(),
+		AccountID:   h.Identity.AccountID(),
+		GroupID:     h.Identity.GroupID(),
+		StrategyID:  h.Identity.StrategyID(),
+		ServiceName: h.Identity.ServiceName(),
 		InstanceID:  h.InstanceID,
-		Status:      events.HeartbeatStatusUp,
+		Status:      heartbeatevents.HeartbeatStatusUp,
 		StartedAt:   h.StartedAt,
-		SentAt:      time.Now().UTC(),
+		SentAt:      h.now().UTC(),
 		Metadata:    h.Metadata,
 	}
 	if h.Candles != nil {
 		payload.ProcessedCandles = h.Candles.ProcessedCandles()
 		payload.LastProcessedSequenceNumber = h.Candles.LastProcessedSequenceNumber()
 	}
+
 	if h.Recommendations != nil {
 		payload.PublishedRecommendations = h.Recommendations.PublishedRecommendations()
 	}
 
-	envelope := events.NewEnvelope(eventTypeHeartbeat, events.NewUUIDv4(), h.Identity.ServiceName, nil, payload)
+	envelope := h.envelopeFactoryOrDefault().New(
+		eventTypeHeartbeat,
+		h.idSourceOrDefault().NewID(),
+		h.Identity.ServiceName(),
+		nil,
+		payload,
+	)
 
-	if err := h.Producer.Produce(ctx, h.Topic, h.Identity.AccountID, envelope); err != nil {
+	if err := h.Producer.Produce(ctx, h.Topic, h.Identity.AccountID(), envelope); err != nil {
 		h.log().Warn("heartbeat publish failed", "error", err.Error())
 	}
 }

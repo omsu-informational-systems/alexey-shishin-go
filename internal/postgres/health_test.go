@@ -42,6 +42,7 @@ func TestHealthCheckerReportsDownWithoutErrorText(t *testing.T) {
 
 func TestAwaitReadyWarnsWhileDatabaseIsUnavailableAndStopsOnContext(t *testing.T) {
 	params := Params{Host: "127.0.0.1", Port: 1, Database: "vwap", User: "vwap_user", Password: "super-secret", SSLMode: "disable"}
+
 	db, err := Open(context.Background(), params)
 	if err != nil {
 		t.Fatalf("open: %v", err)
@@ -49,6 +50,7 @@ func TestAwaitReadyWarnsWhileDatabaseIsUnavailableAndStopsOnContext(t *testing.T
 	defer db.Close()
 
 	var logs bytes.Buffer
+
 	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
 	defer cancel()
 
@@ -57,10 +59,12 @@ func TestAwaitReadyWarnsWhileDatabaseIsUnavailableAndStopsOnContext(t *testing.T
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("expected the context error once the wait was cancelled, got %v", err)
 	}
+
 	out := logs.String()
 	if !strings.Contains(out, "postgres unavailable, retrying") || !strings.Contains(out, "level=WARN") {
 		t.Fatalf("expected a warn about the unavailable database, got %q", out)
 	}
+
 	if strings.Contains(out, params.Password) {
 		t.Fatalf("log leaked the password: %q", out)
 	}
@@ -68,6 +72,7 @@ func TestAwaitReadyWarnsWhileDatabaseIsUnavailableAndStopsOnContext(t *testing.T
 
 func TestPingOfUnavailableDatabaseFailsWithoutRevealingPassword(t *testing.T) {
 	params := Params{Host: "127.0.0.1", Port: 1, Database: "vwap", User: "vwap_user", Password: "super-secret", SSLMode: "disable"}
+
 	db, err := Open(context.Background(), params)
 	if err != nil {
 		t.Fatalf("open: %v", err)
@@ -75,10 +80,10 @@ func TestPingOfUnavailableDatabaseFailsWithoutRevealingPassword(t *testing.T) {
 	defer db.Close()
 
 	err = db.Ping(context.Background())
-
 	if err == nil {
 		t.Fatalf("expected a ping error")
 	}
+
 	if strings.Contains(err.Error(), params.Password) {
 		t.Fatalf("ping error leaked the password: %q", err.Error())
 	}

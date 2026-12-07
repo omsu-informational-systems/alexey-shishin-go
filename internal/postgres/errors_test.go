@@ -35,6 +35,7 @@ func TestClassifyMapsTransientFailuresToErrUnavailable(t *testing.T) {
 			if !errors.Is(err, ledger.ErrUnavailable) {
 				t.Fatalf("expected ErrUnavailable, got %v", err)
 			}
+
 			if errors.Is(err, ledger.ErrAlreadyRecorded) {
 				t.Fatalf("did not expect ErrAlreadyRecorded")
 			}
@@ -58,6 +59,7 @@ func TestClassifyKeepsPermanentFailuresPermanent(t *testing.T) {
 			if errors.Is(err, ledger.ErrUnavailable) || errors.Is(err, ledger.ErrAlreadyRecorded) {
 				t.Fatalf("expected a plain permanent error, got %v", err)
 			}
+
 			if !errors.Is(err, cause) {
 				t.Fatalf("expected the cause to stay reachable, got %v", err)
 			}
@@ -71,6 +73,7 @@ func TestClassifyMapsCandlePrimaryKeyViolationToErrAlreadyRecorded(t *testing.T)
 	if !errors.Is(err, ledger.ErrAlreadyRecorded) {
 		t.Fatalf("expected ErrAlreadyRecorded, got %v", err)
 	}
+
 	if errors.Is(err, ledger.ErrUnavailable) {
 		t.Fatalf("did not expect ErrUnavailable")
 	}
@@ -121,6 +124,7 @@ func TestClassifyMigrationKeepsPermanentFailuresPermanent(t *testing.T) {
 			if errors.Is(err, ledger.ErrUnavailable) {
 				t.Fatalf("expected a permanent error, got %v", err)
 			}
+
 			if !strings.Contains(err.Error(), cause.Error()) {
 				t.Fatalf("expected the cause text to stay in the error, got %v", err)
 			}

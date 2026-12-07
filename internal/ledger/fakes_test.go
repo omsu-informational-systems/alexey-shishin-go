@@ -12,20 +12,28 @@ import (
 	"time"
 
 	"github.com/omsu-informational-systems/alexey-shishin/internal/account"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/events"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/account/accounttest"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/strategy"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/strategy/vwap"
 )
 
 var (
 	errBoom        = errors.New("boom")
-	testSeriesKey  = strategy.SeriesKey{RunID: "run-1", Ticker: "SBER"}
+	testSeriesKey  = market.SeriesKey{RunID: "run-1", Ticker: "SBER"}
 	candleBaseTime = time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 )
 
+type testState struct {
+	name string
+	data []byte
+}
+
+func (s testState) StrategyName() string { return s.name }
+
 type fakeStore struct {
 	processed    map[string]Processed
-	states       map[strategy.SeriesKey]StateRecord
+	states       map[market.SeriesKey]StateRecord
 	decisions    []DecisionRecord
 	observations []ObservationRecord
 	marked       []string
@@ -51,7 +59,7 @@ type fakeStore struct {
 func newFakeStore() *fakeStore {
 	return &fakeStore{
 		processed: map[string]Processed{},
-		states:    map[strategy.SeriesKey]StateRecord{},
+		states:    map[market.SeriesKey]StateRecord{},
 	}
 }
 
@@ -59,33 +67,50 @@ func (s *fakeStore) FindCandle(_ context.Context, sourceEventID string) (Process
 	if s.findErr != nil {
 		return Processed{}, false, s.findErr
 	}
+
 	processed, found := s.processed[sourceEventID]
+
 	return processed, found, nil
 }
 
 func (s *fakeStore) SaveDecision(_ context.Context, record DecisionRecord) error {
+	if _, found := s.processed[record.Candle.SourceEventID]; found {
+		return ErrAlreadyRecorded
+	}
+
 	if s.saveDecisionErr != nil {
 		err := s.saveDecisionErr
 		s.saveDecisionErr = nil
+
 		return err
 	}
+
 	s.decisions = append(s.decisions, record)
-	s.processed[record.Candle.SourceEventID] = Processed{Disposition: DispositionDecided, Envelope: record.Recommendation.Envelope}
+	s.processed[record.Candle.SourceEventID] = Processed{Disposition: DispositionDecided, Recommendation: record.Recommendation}
 	s.states[record.State.Key] = record.State
+
 	return nil
 }
 
 func (s *fakeStore) SaveObservation(ctx context.Context, record ObservationRecord) error {
 	s.observationCtx = ctx
+
 	s.observationCtxErr = ctx.Err()
+	if _, found := s.processed[record.Candle.SourceEventID]; found {
+		return ErrAlreadyRecorded
+	}
+
 	if s.saveObservationErr != nil {
 		err := s.saveObservationErr
 		s.saveObservationErr = nil
+
 		return err
 	}
+
 	s.observations = append(s.observations, record)
 	s.processed[record.Candle.SourceEventID] = Processed{Disposition: DispositionObserved}
 	s.states[record.State.Key] = record.State
+
 	return nil
 }
 
@@ -93,19 +118,23 @@ func (s *fakeStore) MarkPublished(_ context.Context, sourceEventID string) error
 	if s.markErr != nil {
 		return s.markErr
 	}
+
 	s.marked = append(s.marked, sourceEventID)
 	processed := s.processed[sourceEventID]
 	processed.Published = true
 	s.processed[sourceEventID] = processed
+
 	return nil
 }
 
-func (s *fakeStore) LoadState(_ context.Context, key strategy.SeriesKey) (StateRecord, bool, error) {
+func (s *fakeStore) LoadState(_ context.Context, key market.SeriesKey) (StateRecord, bool, error) {
 	s.loadStateCalls++
 	if s.loadStateErr != nil {
 		return StateRecord{}, false, s.loadStateErr
 	}
+
 	record, found := s.states[key]
+
 	return record, found, nil
 }
 
@@ -113,6 +142,7 @@ func (s *fakeStore) LoadStates(context.Context) ([]StateRecord, error) {
 	if s.loadStatesErr != nil {
 		return nil, s.loadStatesErr
 	}
+
 	return s.statesList, nil
 }
 
@@ -120,42 +150,94 @@ func (s *fakeStore) LastProcessedSequenceNumber(context.Context) (int64, bool, e
 	if s.lastSequenceErr != nil {
 		return 0, false, s.lastSequenceErr
 	}
+
 	return s.lastSequence, s.lastSequenceFound, nil
 }
 
 type recordingPublisher struct {
-	events []events.Envelope
-	err    error
+	events   []strategy.Recommendation
+	err      error
+	identity account.Identity
 }
 
-func (p *recordingPublisher) Produce(_ context.Context, _, _ string, event events.Envelope) error {
+func (p *recordingPublisher) Publish(_ context.Context, _, _ string, recommendation strategy.Recommendation) error {
 	if p.err != nil {
 		return p.err
 	}
-	p.events = append(p.events, event)
+
+	p.events = append(p.events, recommendation)
+
 	return nil
 }
 
-func (p *recordingPublisher) last(t *testing.T) events.RecommendationCreatedPayload {
+type publishedRecommendationFields struct {
+	RecommendationID  string
+	SourceEventID     string
+	RunID             string
+	SequenceNumber    int64
+	Instrument        string
+	StrategyID        string
+	AccountID         string
+	GroupID           string
+	SecretKey         string
+	Signal            string
+	Confidence        float64
+	SuggestedQuantity int
+	DataQuality       string
+	Reason            string
+	ProcessingTimeMs  int64
+	Metadata          map[string]any
+}
+
+func (p *recordingPublisher) last(t *testing.T) publishedRecommendationFields {
 	t.Helper()
+
 	if len(p.events) == 0 {
 		t.Fatalf("expected at least one published recommendation")
 	}
-	var payload events.RecommendationCreatedPayload
-	if err := p.events[len(p.events)-1].DecodePayload(&payload); err != nil {
-		t.Fatalf("decode published payload: %v", err)
+
+	rec := p.events[len(p.events)-1]
+	decision := rec.Decision()
+	payload := publishedRecommendationFields{
+		RecommendationID:  rec.ID(),
+		SourceEventID:     rec.SourceEventID(),
+		RunID:             rec.RunID(),
+		SequenceNumber:    rec.SequenceNumber(),
+		Instrument:        rec.Ticker(),
+		StrategyID:        rec.StrategyID(),
+		AccountID:         rec.AccountID(),
+		GroupID:           rec.GroupID(),
+		SecretKey:         p.identity.SecretKey(),
+		Signal:            string(decision.Signal()),
+		Confidence:        decision.Confidence(),
+		SuggestedQuantity: decision.SuggestedQuantity(),
+		DataQuality:       string(decision.DataQuality()),
+		Reason:            decision.Reason(),
+		ProcessingTimeMs:  rec.ProcessingTime().Milliseconds(),
+		Metadata:          metadataOrEmpty(decision.Metadata()),
 	}
-	return payload
+
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatalf("marshal payload: %v", err)
+	}
+
+	var roundTripped publishedRecommendationFields
+	if err := json.Unmarshal(raw, &roundTripped); err != nil {
+		t.Fatalf("unmarshal payload: %v", err)
+	}
+
+	return roundTripped
 }
 
 func testIdentity() account.Identity {
-	return account.Identity{
+	return accounttest.IdentityWith(account.IdentitySpec{
 		SecretKey:   "secret-xyz",
 		AccountID:   "acc-1",
 		GroupID:     "group-1",
 		StrategyID:  "strat-1",
 		ServiceName: "vwap-reversion",
-	}
+	})
 }
 
 func testVWAPParams() vwap.Params {
@@ -164,37 +246,37 @@ func testVWAPParams() vwap.Params {
 
 func newReversion(t *testing.T) *vwap.Reversion {
 	t.Helper()
+
 	reversion, err := vwap.New(testVWAPParams())
 	if err != nil {
 		t.Fatalf("new reversion: %v", err)
 	}
+
 	return reversion
 }
 
-func candleOf(n int, price float64) (events.Envelope, events.CandleClosedPayload) {
+func candleOf(n int, price float64) market.CandleClosed {
 	ps := strconv.FormatFloat(price, 'f', -1, 64)
-	env := events.Envelope{
-		EventID:       fmt.Sprintf("candle-%d", n),
-		EventType:     "market.candle.closed",
-		SchemaVersion: events.SchemaVersion,
-		OccurredAt:    candleBaseTime.Add(time.Duration(n) * time.Minute),
-		CorrelationID: "corr-1",
-		Producer:      "platform",
+	candleTime := candleBaseTime.Add(time.Duration(n) * time.Minute)
+
+	candle, err := market.NewCandle(market.CandleParams{
+		RunID:               "run-1",
+		Instrument:          market.Instrument{Ticker: "SBER"},
+		SequenceNumber:      int64(n),
+		CandleTime:          candleTime,
+		ReportedTradingDate: "2026-12-01",
+		SessionPhase:        market.SessionPhaseMainSession,
+		Open:                ps,
+		High:                ps,
+		Low:                 ps,
+		Close:               ps,
+		Volume:              10,
+	})
+	if err != nil {
+		panic(err)
 	}
-	payload := events.CandleClosedPayload{
-		RunID:          "run-1",
-		Instrument:     events.Instrument{Ticker: "SBER"},
-		SequenceNumber: int64(n),
-		CandleTime:     candleBaseTime.Add(time.Duration(n) * time.Minute),
-		TradingDate:    "2026-12-01",
-		SessionPhase:   events.SessionPhaseMainSession,
-		Open:           ps,
-		High:           ps,
-		Low:            ps,
-		Close:          ps,
-		Volume:         10,
-	}
-	return env, payload
+
+	return market.NewCandleClosed(fmt.Sprintf("candle-%d", n), "corr-1", candleTime, candle)
 }
 
 type pipeline struct {
@@ -209,12 +291,13 @@ type pipeline struct {
 
 func newPipeline(t *testing.T) *pipeline {
 	t.Helper()
+
 	store := newFakeStore()
 	reversion := newReversion(t)
 	logs := &bytes.Buffer{}
 	logger := slog.New(slog.NewTextHandler(logs, nil))
 	sync := NewSeriesSync(reversion, store, logger)
-	publisher := &recordingPublisher{}
+	publisher := &recordingPublisher{identity: testIdentity()}
 	handler := &strategy.Handler{
 		Strategy:  reversion,
 		Publisher: publisher,
@@ -224,6 +307,7 @@ func newPipeline(t *testing.T) *pipeline {
 		Logger:    logger,
 		Journal:   NewJournal(store, reversion, sync),
 	}
+
 	return &pipeline{
 		store:     store,
 		reversion: reversion,
@@ -237,18 +321,23 @@ func newPipeline(t *testing.T) *pipeline {
 
 func (p *pipeline) decide(t *testing.T, n int, price float64) error {
 	t.Helper()
-	env, payload := candleOf(n, price)
-	return p.handler.HandleCandle(context.Background(), env, payload)
+
+	cc := candleOf(n, price)
+
+	return p.handler.HandleCandle(context.Background(), cc)
 }
 
 func (p *pipeline) observe(t *testing.T, n int, price float64) error {
 	t.Helper()
-	env, payload := candleOf(n, price)
-	return p.stale.HandleCandle(context.Background(), env, payload)
+
+	cc := candleOf(n, price)
+
+	return p.stale.HandleCandle(context.Background(), cc)
 }
 
-func decisionDigest(t *testing.T, payload events.RecommendationCreatedPayload) string {
+func decisionDigest(t *testing.T, payload publishedRecommendationFields) string {
 	t.Helper()
+
 	raw, err := json.Marshal(map[string]any{
 		"signal":     payload.Signal,
 		"confidence": payload.Confidence,
@@ -260,19 +349,22 @@ func decisionDigest(t *testing.T, payload events.RecommendationCreatedPayload) s
 	if err != nil {
 		t.Fatalf("marshal digest: %v", err)
 	}
+
 	return string(raw)
 }
 
 func referenceDigest(t *testing.T, reference *vwap.Reversion, n int, price float64) string {
 	t.Helper()
-	_, payload := candleOf(n, price)
-	decision := reference.Decide(payload)
-	return decisionDigest(t, events.RecommendationCreatedPayload{
-		Signal:            decision.Signal,
-		Confidence:        decision.Confidence,
-		SuggestedQuantity: decision.SuggestedQuantity,
-		DataQuality:       decision.DataQuality,
-		Reason:            decision.Reason,
-		Metadata:          decision.Metadata,
+
+	cc := candleOf(n, price)
+	decision := reference.Advance(cc.Candle())
+
+	return decisionDigest(t, publishedRecommendationFields{
+		Signal:            string(decision.Signal()),
+		Confidence:        decision.Confidence(),
+		SuggestedQuantity: decision.SuggestedQuantity(),
+		DataQuality:       string(decision.DataQuality()),
+		Reason:            decision.Reason(),
+		Metadata:          decision.Metadata(),
 	})
 }

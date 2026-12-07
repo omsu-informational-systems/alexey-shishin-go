@@ -26,11 +26,14 @@ type awaitOutcome struct {
 func awaitReadyOutcome(t *testing.T, params postgres.Params) awaitOutcome {
 	t.Helper()
 	db := openPool(t, params)
+
 	var logs bytes.Buffer
+
 	ctx, cancel := context.WithTimeout(context.Background(), awaitDeadline)
 	defer cancel()
 
 	err := db.AwaitReady(ctx, slog.New(slog.NewTextHandler(&logs, nil)))
+
 	return awaitOutcome{err: err, logs: logs.String(), ctxErr: ctx.Err()}
 }
 
@@ -42,16 +45,20 @@ func assertPermanentAwaitFailure(t *testing.T, params postgres.Params, wantCode 
 	if outcome.err == nil {
 		t.Fatalf("expected AwaitReady to fail")
 	}
+
 	if outcome.ctxErr != nil {
 		t.Fatalf("expected AwaitReady to return before the deadline, got %v", outcome.err)
 	}
+
 	var pgErr *pgconn.PgError
 	if !errors.As(outcome.err, &pgErr) || pgErr.Code != wantCode {
 		t.Fatalf("expected SQLSTATE %s, got %v", wantCode, outcome.err)
 	}
+
 	if strings.Contains(outcome.err.Error(), params.Password) || strings.Contains(outcome.logs, params.Password) {
 		t.Fatalf("expected the password to stay out of the error and the logs, got %v / %q", outcome.err, outcome.logs)
 	}
+
 	if strings.Contains(outcome.logs, "postgres unavailable, retrying") {
 		t.Fatalf("did not expect a retry warning, got %q", outcome.logs)
 	}
@@ -74,6 +81,7 @@ func TestAwaitReadyFailsFastOnMissingDatabase(t *testing.T) {
 func TestAwaitReadySucceedsOnReachableDatabase(t *testing.T) {
 	params := postgrestest.Create(t)
 	db := openPool(t, params)
+
 	ctx, cancel := context.WithTimeout(context.Background(), awaitDeadline)
 	defer cancel()
 

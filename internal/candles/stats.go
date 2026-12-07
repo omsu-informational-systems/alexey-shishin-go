@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/events"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
 )
 
 type instrumentKey struct {
@@ -29,52 +29,63 @@ func NewStats() *Stats {
 	return &Stats{states: make(map[instrumentKey]*instrumentState)}
 }
 
-func (s *Stats) HandleCandle(_ context.Context, _ events.Envelope, payload events.CandleClosedPayload) error {
+func (s *Stats) HandleCandle(_ context.Context, cc market.CandleClosed) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	key := instrumentKey{runID: payload.RunID, ticker: payload.Instrument.Ticker}
+	candle := cc.Candle()
+	key := instrumentKey{runID: candle.RunID(), ticker: candle.Instrument().Ticker}
+
 	state, ok := s.states[key]
 	if !ok {
 		state = &instrumentState{}
 		s.states[key] = state
 	}
-	state.lastSequenceNumber = payload.SequenceNumber
-	state.lastCandleTime = payload.CandleTime
+
+	state.lastSequenceNumber = candle.SequenceNumber()
+	state.lastCandleTime = candle.CandleTime()
 
 	s.processed++
-	seq := payload.SequenceNumber
+	seq := candle.SequenceNumber()
 	s.lastSeq = &seq
+
 	return nil
 }
 
 func (s *Stats) RestoreLastProcessedSequenceNumber(seq int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	if s.lastSeq != nil {
 		return
 	}
+
 	s.lastSeq = &seq
 }
 
 func (s *Stats) ProcessedCandles() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	return int(s.processed)
 }
 
 func (s *Stats) LastProcessedSequenceNumber() *int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	if s.lastSeq == nil {
 		return nil
 	}
+
 	v := int(*s.lastSeq)
+
 	return &v
 }
 
 func (s *Stats) TrackedInstruments() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	return len(s.states)
 }
