@@ -1,4 +1,4 @@
-package postgres
+package postgres_test
 
 import (
 	"bytes"
@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/omsu-informational-systems/alexey-shishin/internal/health"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/postgres"
 )
 
 type fakePinger struct {
@@ -21,9 +22,12 @@ func (p fakePinger) Ping(context.Context) error {
 }
 
 func TestHealthCheckerReportsUpWhenPingSucceeds(t *testing.T) {
-	checker := NewHealthChecker(fakePinger{})
+	t.Parallel()
 
-	status, details := checker.Check(context.Background())
+	checker := postgres.NewHealthChecker(fakePinger{})
+
+	checked := checker.Check(context.Background())
+	status, details := checked.Status, checked.Details
 
 	if checker.Name() != "postgres" || status != health.StatusUP || details != "" {
 		t.Fatalf("expected postgres UP, got %q %s %q", checker.Name(), status, details)
@@ -31,9 +35,12 @@ func TestHealthCheckerReportsUpWhenPingSucceeds(t *testing.T) {
 }
 
 func TestHealthCheckerReportsDownWithoutErrorText(t *testing.T) {
-	checker := NewHealthChecker(fakePinger{err: errors.New("dial tcp 10.0.0.5:5432: password authentication failed for user secret_user")})
+	t.Parallel()
 
-	status, details := checker.Check(context.Background())
+	checker := postgres.NewHealthChecker(fakePinger{err: errors.New("dial tcp 10.0.0.5:5432: password authentication failed for user secret_user")})
+
+	checked := checker.Check(context.Background())
+	status, details := checked.Status, checked.Details
 
 	if status != health.StatusDOWN || details != "database unavailable" {
 		t.Fatalf("expected DOWN with a fixed detail, got %s %q", status, details)
@@ -41,9 +48,11 @@ func TestHealthCheckerReportsDownWithoutErrorText(t *testing.T) {
 }
 
 func TestAwaitReadyWarnsWhileDatabaseIsUnavailableAndStopsOnContext(t *testing.T) {
-	params := Params{Host: "127.0.0.1", Port: 1, Database: "vwap", User: "vwap_user", Password: "super-secret", SSLMode: "disable"}
+	t.Parallel()
 
-	db, err := Open(context.Background(), params)
+	params := postgres.Params{Host: "127.0.0.1", Port: 1, Database: "vwap", User: "vwap_user", Password: "super-secret", SSLMode: "disable"}
+
+	db, err := postgres.Open(context.Background(), params)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -71,9 +80,11 @@ func TestAwaitReadyWarnsWhileDatabaseIsUnavailableAndStopsOnContext(t *testing.T
 }
 
 func TestPingOfUnavailableDatabaseFailsWithoutRevealingPassword(t *testing.T) {
-	params := Params{Host: "127.0.0.1", Port: 1, Database: "vwap", User: "vwap_user", Password: "super-secret", SSLMode: "disable"}
+	t.Parallel()
 
-	db, err := Open(context.Background(), params)
+	params := postgres.Params{Host: "127.0.0.1", Port: 1, Database: "vwap", User: "vwap_user", Password: "super-secret", SSLMode: "disable"}
+
+	db, err := postgres.Open(context.Background(), params)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}

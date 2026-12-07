@@ -63,6 +63,7 @@ func (h *Handler) HandleCandle(ctx context.Context, cc market.CandleClosed) erro
 		return nil
 	case PriorPending:
 		return h.republish(ctx, journal, cc, prior.Recommendation)
+	case PriorNone:
 	}
 
 	return h.processNewCandle(ctx, journal, cc)

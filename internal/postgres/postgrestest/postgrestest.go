@@ -23,6 +23,7 @@ const (
 	defaultPort    = 5432
 	adminTimeout   = 30 * time.Second
 	databasePrefix = "vwap_it_"
+	suffixBytes    = 6
 )
 
 type Database struct {
@@ -83,7 +84,7 @@ func NewWithCodecs(t *testing.T, codecs ledger.StateCodecRegistry) *Database {
 func randomSuffix(t *testing.T) string {
 	t.Helper()
 
-	raw := make([]byte, 6)
+	raw := make([]byte, suffixBytes)
 	if _, err := rand.Read(raw); err != nil {
 		t.Fatalf("random suffix: %v", err)
 	}

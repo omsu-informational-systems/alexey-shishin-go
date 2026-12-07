@@ -139,13 +139,14 @@ func (r *Reversion) Observe(candle market.Candle) {
 
 	tradingDate := candle.TradingDate()
 
-	if !s.day.initialized {
+	switch {
+	case !s.day.initialized:
 		s.day = dayState{tradingDate: tradingDate, win: newWindow(r.params.Window), initialized: true}
-	} else if tradingDate < s.day.tradingDate {
+	case tradingDate < s.day.tradingDate:
 		return
-	} else if tradingDate > s.day.tradingDate {
+	case tradingDate > s.day.tradingDate:
 		s.day = dayState{tradingDate: tradingDate, win: newWindow(r.params.Window), initialized: true}
-	} else if s.day.hasLastCandle {
+	case s.day.hasLastCandle:
 		if candle.CandleTime().Before(s.day.lastCandleTime) || candle.CandleTime().Equal(s.day.lastCandleTime) {
 			return
 		}

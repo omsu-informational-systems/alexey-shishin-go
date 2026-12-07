@@ -1,9 +1,13 @@
-package vwap
+package vwap_test
 
-import "testing"
+import (
+	"testing"
 
-func validParams() Params {
-	return Params{
+	"github.com/omsu-informational-systems/alexey-shishin/internal/strategy/vwap"
+)
+
+func validParams() vwap.Params {
+	return vwap.Params{
 		Window:         30,
 		MinCandles:     10,
 		EntryDeviation: 0.002,
@@ -14,12 +18,16 @@ func validParams() Params {
 }
 
 func TestParamsValidateAcceptsDefaults(t *testing.T) {
+	t.Parallel()
+
 	if err := validParams().Validate(); err != nil {
 		t.Fatalf("expected valid defaults, got %v", err)
 	}
 }
 
 func TestParamsValidateRejectsWindowBelow2(t *testing.T) {
+	t.Parallel()
+
 	p := validParams()
 
 	p.Window = 1
@@ -29,6 +37,8 @@ func TestParamsValidateRejectsWindowBelow2(t *testing.T) {
 }
 
 func TestParamsValidateRejectsMinCandlesBelow2(t *testing.T) {
+	t.Parallel()
+
 	p := validParams()
 
 	p.MinCandles = 1
@@ -38,6 +48,8 @@ func TestParamsValidateRejectsMinCandlesBelow2(t *testing.T) {
 }
 
 func TestParamsValidateRejectsMinCandlesAboveWindow(t *testing.T) {
+	t.Parallel()
+
 	p := validParams()
 
 	p.MinCandles = p.Window + 1
@@ -47,6 +59,8 @@ func TestParamsValidateRejectsMinCandlesAboveWindow(t *testing.T) {
 }
 
 func TestParamsValidateRejectsNonPositiveEntryDeviation(t *testing.T) {
+	t.Parallel()
+
 	p := validParams()
 
 	p.EntryDeviation = 0
@@ -56,6 +70,8 @@ func TestParamsValidateRejectsNonPositiveEntryDeviation(t *testing.T) {
 }
 
 func TestParamsValidateRejectsNegativeExitDeviation(t *testing.T) {
+	t.Parallel()
+
 	p := validParams()
 
 	p.ExitDeviation = -0.001
@@ -65,6 +81,8 @@ func TestParamsValidateRejectsNegativeExitDeviation(t *testing.T) {
 }
 
 func TestParamsValidateRejectsExitDeviationGreaterOrEqualEntry(t *testing.T) {
+	t.Parallel()
+
 	p := validParams()
 
 	p.ExitDeviation = p.EntryDeviation
@@ -74,6 +92,8 @@ func TestParamsValidateRejectsExitDeviationGreaterOrEqualEntry(t *testing.T) {
 }
 
 func TestParamsValidateRejectsEntryLotsBelow1(t *testing.T) {
+	t.Parallel()
+
 	p := validParams()
 
 	p.EntryLots = 0

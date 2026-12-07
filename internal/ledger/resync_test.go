@@ -1,4 +1,4 @@
-package ledger
+package ledger_test
 
 import (
 	"context"
@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/omsu-informational-systems/alexey-shishin/internal/ledger"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/strategy"
 )
@@ -30,6 +31,8 @@ func (s writeStep) name() string {
 }
 
 func TestResyncAfterFailedWriteMatchesReversionRestoredFromSnapshotBeforeFailure(t *testing.T) {
+	t.Parallel()
+
 	scenarios := [][]writeStep{
 		{{false, false, 100}, {true, true, 101}, {false, false, 102}},
 		{{true, false, 100}, {false, true, 101}, {false, false, 102}},
@@ -53,6 +56,8 @@ func TestResyncAfterFailedWriteMatchesReversionRestoredFromSnapshotBeforeFailure
 		name += nameSb43.String()
 
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			p := newPipeline(t)
 			reference := newReversion(t)
 
@@ -108,6 +113,8 @@ func TestResyncAfterFailedWriteMatchesReversionRestoredFromSnapshotBeforeFailure
 }
 
 func TestResyncLoadsStateOnlyOncePerFailure(t *testing.T) {
+	t.Parallel()
+
 	p := newPipeline(t)
 	if err := p.decide(t, 1, 100); err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -132,6 +139,8 @@ func TestResyncLoadsStateOnlyOncePerFailure(t *testing.T) {
 }
 
 func TestResyncDoesNotLoadStateForCleanSeries(t *testing.T) {
+	t.Parallel()
+
 	p := newPipeline(t)
 
 	for n := 1; n <= 3; n++ {
@@ -146,6 +155,8 @@ func TestResyncDoesNotLoadStateForCleanSeries(t *testing.T) {
 }
 
 func TestResyncKeepsSeriesDirtyUntilLoadSucceeds(t *testing.T) {
+	t.Parallel()
+
 	p := newPipeline(t)
 	if err := p.decide(t, 1, 100); err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -167,7 +178,7 @@ func TestResyncKeepsSeriesDirtyUntilLoadSucceeds(t *testing.T) {
 		t.Fatalf("unexpected error after the store recovered: %v", err)
 	}
 
-	if p.sync.isDirty(testSeriesKey) {
+	if p.sync.IsDirtyForTest(testSeriesKey) {
 		t.Fatalf("expected the series to be clean after a successful resync")
 	}
 
@@ -177,6 +188,8 @@ func TestResyncKeepsSeriesDirtyUntilLoadSucceeds(t *testing.T) {
 }
 
 func TestResyncForgetsSeriesWithoutStoredStateAndStartsFresh(t *testing.T) {
+	t.Parallel()
+
 	p := newPipeline(t)
 
 	p.store.saveDecisionErr = errBoom
@@ -201,22 +214,24 @@ type corruptHolder struct {
 	forgotten []market.SeriesKey
 }
 
-func (h *corruptHolder) Restore(strategy.StateSnapshot) error { return errBoom }
+func (*corruptHolder) Restore(strategy.StateSnapshot) error { return errBoom }
 
 func (h *corruptHolder) Forget(key market.SeriesKey) { h.forgotten = append(h.forgotten, key) }
 
 func TestResyncSkipsCorruptStoredStateAndCleansSeries(t *testing.T) {
-	store := newFakeStore()
-	store.states[testSeriesKey] = StateRecord{Key: testSeriesKey, Strategy: "vwap-reversion"}
-	holder := &corruptHolder{}
-	sync := NewSeriesSync(holder, store, nil)
-	sync.markDirty(testSeriesKey)
+	t.Parallel()
 
-	if err := sync.ensure(context.Background(), testSeriesKey); err != nil {
+	store := newFakeStore()
+	store.states[testSeriesKey] = ledger.StateRecord{Key: testSeriesKey, Strategy: "vwap-reversion"}
+	holder := &corruptHolder{}
+	sync := ledger.NewSeriesSync(holder, store, nil)
+	sync.MarkDirtyForTest(testSeriesKey)
+
+	if err := sync.EnsureForTest(context.Background(), testSeriesKey); err != nil {
 		t.Fatalf("expected a corrupt record to be skipped, got %v", err)
 	}
 
-	if sync.isDirty(testSeriesKey) {
+	if sync.IsDirtyForTest(testSeriesKey) {
 		t.Fatalf("expected the series to be clean after skipping the corrupt record")
 	}
 

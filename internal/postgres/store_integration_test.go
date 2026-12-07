@@ -100,6 +100,8 @@ func count(t *testing.T, database *postgrestest.Database, table string) int {
 }
 
 func TestStoreSaveDecisionPersistsCandleRecommendationAndState(t *testing.T) {
+	t.Parallel()
+
 	database := postgrestest.New(t)
 	ctx := context.Background()
 
@@ -132,6 +134,8 @@ func TestStoreSaveDecisionPersistsCandleRecommendationAndState(t *testing.T) {
 }
 
 func TestStoreMarkPublishedFlipsFindCandleToPublished(t *testing.T) {
+	t.Parallel()
+
 	database := postgrestest.New(t)
 
 	ctx := context.Background()
@@ -158,6 +162,8 @@ func TestStoreMarkPublishedFlipsFindCandleToPublished(t *testing.T) {
 }
 
 func TestStoreRejectsRepeatedSourceEventIDWithErrAlreadyRecorded(t *testing.T) {
+	t.Parallel()
+
 	database := postgrestest.New(t)
 
 	ctx := context.Background()
@@ -188,6 +194,8 @@ func TestStoreRejectsRepeatedSourceEventIDWithErrAlreadyRecorded(t *testing.T) {
 }
 
 func TestStoreRepeatedObservationOfSameCandleReturnsErrAlreadyRecorded(t *testing.T) {
+	t.Parallel()
+
 	database := postgrestest.New(t)
 	ctx := context.Background()
 
@@ -205,6 +213,8 @@ func TestStoreRepeatedObservationOfSameCandleReturnsErrAlreadyRecorded(t *testin
 }
 
 func TestStoreRollsBackWholeTransactionOnRecommendationIDConflict(t *testing.T) {
+	t.Parallel()
+
 	database := postgrestest.New(t)
 
 	ctx := context.Background()
@@ -236,6 +246,8 @@ func TestStoreRollsBackWholeTransactionOnRecommendationIDConflict(t *testing.T) 
 }
 
 func TestStoreRollsBackStateWhenObservationCandleIsRejected(t *testing.T) {
+	t.Parallel()
+
 	database := postgrestest.New(t)
 
 	ctx := context.Background()
@@ -258,6 +270,8 @@ func TestStoreRollsBackStateWhenObservationCandleIsRejected(t *testing.T) {
 }
 
 func TestStoreSaveObservationRecordsObservedCandleAndUpdatesState(t *testing.T) {
+	t.Parallel()
+
 	database := postgrestest.New(t)
 
 	ctx := context.Background()
@@ -289,6 +303,8 @@ func TestStoreSaveObservationRecordsObservedCandleAndUpdatesState(t *testing.T) 
 }
 
 func TestStoreFindCandleOfUnknownEventIsNotFound(t *testing.T) {
+	t.Parallel()
+
 	database := postgrestest.New(t)
 
 	_, found, err := database.Store.FindCandle(context.Background(), "nope")
@@ -299,6 +315,8 @@ func TestStoreFindCandleOfUnknownEventIsNotFound(t *testing.T) {
 }
 
 func TestStoreLoadStateAndLoadStates(t *testing.T) {
+	t.Parallel()
+
 	database := postgrestest.New(t)
 	ctx := context.Background()
 
@@ -332,11 +350,13 @@ func TestStoreLoadStateAndLoadStates(t *testing.T) {
 }
 
 func TestStoreLastProcessedSequenceNumberFollowsProcessingOrder(t *testing.T) {
+	t.Parallel()
+
 	database := postgrestest.New(t)
 	ctx := context.Background()
 
-	if _, found, err := database.Store.LastProcessedSequenceNumber(ctx); err != nil || found {
-		t.Fatalf("expected nothing on an empty database, got found=%v err=%v", found, err)
+	if lookup, err := database.Store.LastProcessedSequenceNumber(ctx); err != nil || lookup.Found {
+		t.Fatalf("expected nothing on an empty database, got %+v err=%v", lookup, err)
 	}
 
 	if err := database.Store.SaveDecision(ctx, decision("c-1", "rec-1", "evt-1", 10, `{}`)); err != nil {
@@ -350,13 +370,15 @@ func TestStoreLastProcessedSequenceNumberFollowsProcessingOrder(t *testing.T) {
 		t.Fatalf("save second: %v", err)
 	}
 
-	sequence, found, err := database.Store.LastProcessedSequenceNumber(ctx)
-	if err != nil || !found || sequence != 4 {
-		t.Fatalf("expected the sequence number of the most recently processed candle (4), got %d found=%v err=%v", sequence, found, err)
+	lookup, err := database.Store.LastProcessedSequenceNumber(ctx)
+	if err != nil || !lookup.Found || lookup.Value != 4 {
+		t.Fatalf("expected the sequence number of the most recently processed candle (4), got %+v err=%v", lookup, err)
 	}
 }
 
 func TestStoreLeavesNoRecommendationWithoutCandle(t *testing.T) {
+	t.Parallel()
+
 	database := postgrestest.New(t)
 	ctx := context.Background()
 
@@ -380,6 +402,8 @@ select count(*) from recommendations r left join candles c using (source_event_i
 }
 
 func TestStoreKeepsSecretKeyOutOfTheTable(t *testing.T) {
+	t.Parallel()
+
 	database := postgrestest.New(t)
 
 	ctx := context.Background()
@@ -397,6 +421,8 @@ func TestStoreKeepsSecretKeyOutOfTheTable(t *testing.T) {
 }
 
 func TestStoreAllowsSeveralCandlesForOneSeriesAndSequenceNumber(t *testing.T) {
+	t.Parallel()
+
 	database := postgrestest.New(t)
 	ctx := context.Background()
 
@@ -410,6 +436,8 @@ func TestStoreAllowsSeveralCandlesForOneSeriesAndSequenceNumber(t *testing.T) {
 }
 
 func TestStoreTimeoutIsReportedAsUnavailable(t *testing.T) {
+	t.Parallel()
+
 	database := postgrestest.New(t)
 
 	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
@@ -423,6 +451,8 @@ func TestStoreTimeoutIsReportedAsUnavailable(t *testing.T) {
 }
 
 func TestStoreStoppedPoolIsNotMistakenForUnavailable(t *testing.T) {
+	t.Parallel()
+
 	database := postgrestest.New(t)
 	database.DB.Close()
 

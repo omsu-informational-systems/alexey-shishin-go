@@ -6,29 +6,29 @@ import (
 )
 
 const (
-	defaultBackoffMin = 200 * time.Millisecond
-	defaultBackoffMax = 5 * time.Second
+	defaultBackoffFloor   = 200 * time.Millisecond
+	defaultBackoffCeiling = 5 * time.Second
 )
 
-func Backoff(attempt int, min, max time.Duration) time.Duration {
-	if min <= 0 {
-		min = defaultBackoffMin
+func Backoff(attempt int, backoffMin, backoffMax time.Duration) time.Duration {
+	if backoffMin <= 0 {
+		backoffMin = defaultBackoffFloor
 	}
 
-	if max <= 0 {
-		max = defaultBackoffMax
+	if backoffMax <= 0 {
+		backoffMax = defaultBackoffCeiling
 	}
 
-	d := min
+	d := backoffMin
 	for i := 1; i < attempt; i++ {
 		d *= 2
-		if d > max {
-			return max
+		if d > backoffMax {
+			return backoffMax
 		}
 	}
 
-	if d > max {
-		return max
+	if d > backoffMax {
+		return backoffMax
 	}
 
 	return d

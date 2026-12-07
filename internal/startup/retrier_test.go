@@ -1,4 +1,4 @@
-package startup
+package startup_test
 
 import (
 	"bytes"
@@ -12,10 +12,11 @@ import (
 	"time"
 
 	"github.com/omsu-informational-systems/alexey-shishin/internal/ledger"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/startup"
 )
 
 type recordedRetrier struct {
-	*Retrier
+	*startup.Retrier
 	logs   *bytes.Buffer
 	sleeps []time.Duration
 }
@@ -24,14 +25,14 @@ func newRecordedRetrier(t *testing.T) *recordedRetrier {
 	t.Helper()
 
 	recorded := &recordedRetrier{logs: &bytes.Buffer{}}
-	recorded.Retrier = &Retrier{
-		logger: slog.New(slog.NewJSONHandler(recorded.logs, nil)),
-		sleep: func(ctx context.Context, d time.Duration) error {
+	recorded.Retrier = startup.NewTestRetrier(
+		slog.New(slog.NewJSONHandler(recorded.logs, nil)),
+		func(ctx context.Context, d time.Duration) error {
 			recorded.sleeps = append(recorded.sleeps, d)
 
 			return ctx.Err()
 		},
-	}
+	)
 
 	return recorded
 }
@@ -78,6 +79,8 @@ func (s *scriptedCall) call() error {
 }
 
 func TestRetrierRepeatsUntilStorageRecovers(t *testing.T) {
+	t.Parallel()
+
 	retrier := newRecordedRetrier(t)
 	script := &scriptedCall{errs: []error{unavailable(), unavailable(), unavailable(), unavailable(), unavailable()}}
 
@@ -115,6 +118,8 @@ func TestRetrierRepeatsUntilStorageRecovers(t *testing.T) {
 }
 
 func TestRetrierStopsOnFirstSuccessWithoutPause(t *testing.T) {
+	t.Parallel()
+
 	retrier := newRecordedRetrier(t)
 	script := &scriptedCall{}
 
@@ -128,6 +133,8 @@ func TestRetrierStopsOnFirstSuccessWithoutPause(t *testing.T) {
 }
 
 func TestRetrierDoesNotRepeatPermanentError(t *testing.T) {
+	t.Parallel()
+
 	retrier := newRecordedRetrier(t)
 	permanent := errors.New("migration 3 failed: syntax error")
 	script := &scriptedCall{errs: []error{permanent, nil}}
@@ -152,6 +159,8 @@ func TestRetrierDoesNotRepeatPermanentError(t *testing.T) {
 }
 
 func TestRetrierAbortsWhenContextIsCancelledDuringPause(t *testing.T) {
+	t.Parallel()
+
 	retrier := newRecordedRetrier(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	script := &scriptedCall{errs: []error{unavailable(), unavailable(), unavailable()}}
@@ -187,9 +196,11 @@ func TestRetrierAbortsWhenContextIsCancelledDuringPause(t *testing.T) {
 }
 
 func TestNewRetrierPausesUntilContextIsDone(t *testing.T) {
+	t.Parallel()
+
 	var logs bytes.Buffer
 
-	retrier := NewRetrier(slog.New(slog.NewJSONHandler(&logs, nil)))
+	retrier := startup.NewRetrier(slog.New(slog.NewJSONHandler(&logs, nil)))
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 

@@ -1,15 +1,18 @@
-package strategy
+package strategy_test
 
 import (
 	"testing"
 
 	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/strategy"
 )
 
 func TestHoldStrategyAlwaysDecidesHold(t *testing.T) {
-	decision := HoldStrategy{}.Advance(market.Candle{})
+	t.Parallel()
 
-	if decision.Signal() != SignalHold {
+	decision := strategy.HoldStrategy{}.Advance(market.Candle{})
+
+	if decision.Signal() != strategy.SignalHold {
 		t.Fatalf("expected signal HOLD, got %q", decision.Signal())
 	}
 
@@ -21,7 +24,7 @@ func TestHoldStrategyAlwaysDecidesHold(t *testing.T) {
 		t.Fatalf("expected suggestedQuantity 0, got %v", decision.SuggestedQuantity())
 	}
 
-	if decision.DataQuality() != DataQualityOK {
+	if decision.DataQuality() != strategy.DataQualityOK {
 		t.Fatalf("expected dataQuality OK, got %q", decision.DataQuality())
 	}
 

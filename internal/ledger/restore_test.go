@@ -1,4 +1,4 @@
-package ledger
+package ledger_test
 
 import (
 	"bytes"
@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/omsu-informational-systems/alexey-shishin/internal/ledger"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/strategy"
 )
@@ -35,21 +36,23 @@ func (f *fakeStateRestorer) Restore(snapshot strategy.StateSnapshot) error {
 	return nil
 }
 
-func stateRecordFor(ticker string) StateRecord {
-	return StateRecord{
+func stateRecordFor(ticker string) ledger.StateRecord {
+	return ledger.StateRecord{
 		Key:      market.SeriesKey{RunID: "run-1", Ticker: ticker},
 		Strategy: "vwap-reversion",
 		State:    testState{name: "vwap-reversion", data: []byte(`{"version":1}`)},
 	}
 }
 
-func newRestorer(store *fakeStore, state *fakeStateRestorer, seq *fakeSequenceRestorer, logs *bytes.Buffer) *Restorer {
-	return &Restorer{Store: store, State: state, Sequence: seq, Logger: slog.New(slog.NewTextHandler(logs, nil))}
+func newRestorer(store *fakeStore, state *fakeStateRestorer, seq *fakeSequenceRestorer, logs *bytes.Buffer) *ledger.Restorer {
+	return &ledger.Restorer{Store: store, State: state, Sequence: seq, Logger: slog.New(slog.NewTextHandler(logs, nil))}
 }
 
 func TestRestorerRestoresEverySeriesAndLastSequenceNumber(t *testing.T) {
+	t.Parallel()
+
 	store := newFakeStore()
-	store.statesList = []StateRecord{stateRecordFor("SBER"), stateRecordFor("GAZP")}
+	store.statesList = []ledger.StateRecord{stateRecordFor("SBER"), stateRecordFor("GAZP")}
 	store.lastSequence, store.lastSequenceFound = 77, true
 	state, seq, logs := &fakeStateRestorer{}, &fakeSequenceRestorer{}, &bytes.Buffer{}
 
@@ -79,8 +82,10 @@ func TestRestorerRestoresEverySeriesAndLastSequenceNumber(t *testing.T) {
 }
 
 func TestRestorerSkipsBrokenRecordAndCountsIt(t *testing.T) {
+	t.Parallel()
+
 	store := newFakeStore()
-	store.statesList = []StateRecord{stateRecordFor("SBER"), stateRecordFor("BAD"), stateRecordFor("GAZP")}
+	store.statesList = []ledger.StateRecord{stateRecordFor("SBER"), stateRecordFor("BAD"), stateRecordFor("GAZP")}
 	state, seq, logs := &fakeStateRestorer{failOn: "BAD"}, &fakeSequenceRestorer{}, &bytes.Buffer{}
 
 	if err := newRestorer(store, state, seq, logs).Restore(context.Background()); err != nil {
@@ -98,6 +103,8 @@ func TestRestorerSkipsBrokenRecordAndCountsIt(t *testing.T) {
 }
 
 func TestRestorerOnEmptyDatabaseLogsZeroSeries(t *testing.T) {
+	t.Parallel()
+
 	store := newFakeStore()
 	state, seq, logs := &fakeStateRestorer{}, &fakeSequenceRestorer{}, &bytes.Buffer{}
 
@@ -116,11 +123,17 @@ func TestRestorerOnEmptyDatabaseLogsZeroSeries(t *testing.T) {
 }
 
 func TestRestorerPropagatesStoreErrors(t *testing.T) {
-	for name, configure := range map[string]func(*fakeStore){
+	t.Parallel()
+
+	cases := map[string]func(*fakeStore){
 		"states":   func(s *fakeStore) { s.loadStatesErr = errBoom },
 		"sequence": func(s *fakeStore) { s.lastSequenceErr = errBoom },
-	} {
+	}
+
+	for name, configure := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			store := newFakeStore()
 			configure(store)
 

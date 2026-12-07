@@ -60,8 +60,8 @@ func (r *StaleRecorder) HandleCandle(ctx context.Context, cc market.CandleClosed
 	candle := cc.Candle()
 	key := seriesKeyOf(&candle)
 
-	if err := r.sync.ensure(ctx, key); err != nil {
-		return err
+	if ensureErr := r.sync.ensure(ctx, key); ensureErr != nil {
+		return ensureErr
 	}
 
 	r.state.Observe(cc.Candle())

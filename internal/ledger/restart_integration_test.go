@@ -340,6 +340,8 @@ func snapshotCounts(t *testing.T, database *postgrestest.Database) tableCounts {
 }
 
 func TestRestartRestoresStateSkipsRedeliveryAndContinuesLikeUninterruptedRun(t *testing.T) {
+	t.Parallel()
+
 	database := postgrestest.NewWithCodecs(t, ledger.StateCodecRegistry{vwap.StrategyName(): statecodec.New()})
 
 	const cut = 6
@@ -423,6 +425,8 @@ func TestRestartRestoresStateSkipsRedeliveryAndContinuesLikeUninterruptedRun(t *
 }
 
 func TestRestartAfterCrashBetweenCommitAndProducePublishesExactlyOnce(t *testing.T) {
+	t.Parallel()
+
 	database := postgrestest.NewWithCodecs(t, ledger.StateCodecRegistry{vwap.StrategyName(): statecodec.New()})
 	steps := script[:5]
 	reference := runContinuously(t, steps)
@@ -487,6 +491,8 @@ func TestRestartAfterCrashBetweenCommitAndProducePublishesExactlyOnce(t *testing
 }
 
 func TestPersistedRowsKeepSecretKeyOutAndLinkRecommendationsToCandles(t *testing.T) {
+	t.Parallel()
+
 	database := postgrestest.NewWithCodecs(t, ledger.StateCodecRegistry{vwap.StrategyName(): statecodec.New()})
 
 	run := startStack(t, database, &integrationPublisher{})

@@ -1,4 +1,4 @@
-package broker
+package broker_test
 
 import (
 	"context"
@@ -9,10 +9,12 @@ import (
 	"time"
 
 	kafka "github.com/segmentio/kafka-go"
+
+	"github.com/omsu-informational-systems/alexey-shishin/internal/broker"
 )
 
-func fastRetryParams(liveness *LivenessChecker) ConsumerParams {
-	return ConsumerParams{
+func fastRetryParams(liveness *broker.LivenessChecker) broker.ConsumerParams {
+	return broker.ConsumerParams{
 		Topic:      "account.registration.result",
 		Liveness:   liveness,
 		BackoffMin: time.Millisecond,
@@ -21,7 +23,9 @@ func fastRetryParams(liveness *LivenessChecker) ConsumerParams {
 }
 
 func TestAwaitTopicRetriesUntilBrokerIsBackAndMarksLivenessDownMeanwhile(t *testing.T) {
-	liveness := NewLivenessChecker("registration-reader")
+	t.Parallel()
+
+	liveness := broker.NewLivenessChecker("registration-reader")
 	calls := 0
 
 	var (
@@ -32,7 +36,8 @@ func TestAwaitTopicRetriesUntilBrokerIsBackAndMarksLivenessDownMeanwhile(t *test
 	verify := func(ctx context.Context) error {
 		calls++
 		if calls > 1 {
-			status, details := liveness.Check(ctx)
+			checked := liveness.Check(ctx)
+			status, details := checked.Status, checked.Details
 			statusDuringRetries = append(statusDuringRetries, string(status))
 			detailsDuringRetries = append(detailsDuringRetries, details)
 		}
@@ -44,7 +49,7 @@ func TestAwaitTopicRetriesUntilBrokerIsBackAndMarksLivenessDownMeanwhile(t *test
 		return nil
 	}
 
-	if err := awaitTopic(context.Background(), fastRetryParams(liveness), verify); err != nil {
+	if err := broker.AwaitKafkaTopic(context.Background(), fastRetryParams(liveness), verify); err != nil {
 		t.Fatalf("expected success once the broker is back, got %v", err)
 	}
 
@@ -57,32 +62,36 @@ func TestAwaitTopicRetriesUntilBrokerIsBackAndMarksLivenessDownMeanwhile(t *test
 			t.Fatalf("retry %d: expected liveness DOWN while the broker is unreachable, got %s", i+1, status)
 		}
 
-		if detailsDuringRetries[i] != unavailableDetails {
+		if detailsDuringRetries[i] != broker.UnavailableDetails {
 			t.Fatalf("retry %d: expected generic details without the client error, got %q", i+1, detailsDuringRetries[i])
 		}
 	}
 
-	status, _ := liveness.Check(context.Background())
+	status := liveness.Check(context.Background()).Status
 	if status != "UP" {
 		t.Fatalf("expected liveness UP after recovery, got %s", status)
 	}
 }
 
 func TestAwaitTopicLeavesLivenessUntouchedOnFirstTrySuccess(t *testing.T) {
-	liveness := NewLivenessChecker("candle-reader")
+	t.Parallel()
 
-	if err := awaitTopic(context.Background(), fastRetryParams(liveness), func(context.Context) error { return nil }); err != nil {
+	liveness := broker.NewLivenessChecker("candle-reader")
+
+	if err := broker.AwaitKafkaTopic(context.Background(), fastRetryParams(liveness), func(context.Context) error { return nil }); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	status, _ := liveness.Check(context.Background())
+	status := liveness.Check(context.Background()).Status
 	if status != "UNKNOWN" {
 		t.Fatalf("expected liveness UNKNOWN until the reader really fetched, got %s", status)
 	}
 }
 
 func TestAwaitTopicStopsWhenContextIsDone(t *testing.T) {
-	liveness := NewLivenessChecker("registration-reader")
+	t.Parallel()
+
+	liveness := broker.NewLivenessChecker("registration-reader")
 	ctx, cancel := context.WithCancel(context.Background())
 	calls := 0
 
@@ -95,7 +104,7 @@ func TestAwaitTopicStopsWhenContextIsDone(t *testing.T) {
 		return errors.New("broker unreachable")
 	}
 
-	err := awaitTopic(ctx, fastRetryParams(liveness), verify)
+	err := broker.AwaitKafkaTopic(ctx, fastRetryParams(liveness), verify)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected context.Canceled, got %v", err)
 	}
@@ -106,26 +115,35 @@ func TestAwaitTopicStopsWhenContextIsDone(t *testing.T) {
 }
 
 func TestNewKafkaConsumerFailsFastWithoutBrokers(t *testing.T) {
-	_, err := NewKafkaConsumer(context.Background(), ConsumerParams{Topic: "topic", GroupID: "group"})
-	if !errors.Is(err, ErrNoBrokers) {
+	t.Parallel()
+
+	_, err := broker.NewKafkaConsumer(context.Background(), broker.ConsumerParams{Topic: "topic", GroupID: "group"})
+	if !errors.Is(err, broker.ErrNoBrokers) {
 		t.Fatalf("expected ErrNoBrokers as a non-retried configuration error, got %v", err)
 	}
 }
 
 func TestVerifyTopicExistsTriesEveryBootstrapServer(t *testing.T) {
-	probe, err := net.Listen("tcp", "127.0.0.1:0")
+	t.Parallel()
+
+	var lc net.ListenConfig
+
+	probe, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("listen: %v", err)
 	}
 
 	unreachable := probe.Addr().String()
-	probe.Close()
 
-	live, err := net.Listen("tcp", "127.0.0.1:0")
+	if closeErr := probe.Close(); closeErr != nil {
+		t.Fatalf("close probe listener: %v", closeErr)
+	}
+
+	live, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("listen: %v", err)
 	}
-	defer live.Close()
+	defer func() { _ = live.Close() }()
 
 	accepted := make(chan struct{}, 1)
 
@@ -137,12 +155,12 @@ func TestVerifyTopicExistsTriesEveryBootstrapServer(t *testing.T) {
 
 		accepted <- struct{}{}
 
-		conn.Close()
+		_ = conn.Close()
 	}()
 
 	dialer := &kafka.Dialer{Timeout: 2 * time.Second}
 
-	verifyErr := verifyTopicExists(context.Background(), dialer, []string{unreachable, live.Addr().String()}, "topic")
+	verifyErr := broker.VerifyKafkaTopicExists(context.Background(), dialer, []string{unreachable, live.Addr().String()}, "topic")
 	if verifyErr == nil {
 		t.Fatalf("expected an error: no real kafka behind the addresses")
 	}
@@ -161,7 +179,9 @@ func TestVerifyTopicExistsTriesEveryBootstrapServer(t *testing.T) {
 }
 
 func TestVerifyTopicExistsRejectsEmptyBrokerList(t *testing.T) {
-	if err := verifyTopicExists(context.Background(), nil, nil, "topic"); !errors.Is(err, ErrNoBrokers) {
-		t.Fatalf("expected ErrNoBrokers, got %v", err)
+	t.Parallel()
+
+	if err := broker.VerifyKafkaTopicExists(context.Background(), nil, nil, "topic"); !errors.Is(err, broker.ErrNoBrokers) {
+		t.Fatalf("expected broker.ErrNoBrokers, got %v", err)
 	}
 }

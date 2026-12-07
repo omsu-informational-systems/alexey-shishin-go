@@ -92,6 +92,11 @@ type Processed struct {
 	Published      bool
 }
 
+type SequenceLookup struct {
+	Value int64
+	Found bool
+}
+
 func seriesKeyOf(candle *market.Candle) market.SeriesKey {
 	return market.SeriesKey{RunID: candle.RunID(), Ticker: candle.Instrument().Ticker}
 }

@@ -1,4 +1,4 @@
-package registration
+package registration_test
 
 import (
 	"bytes"
@@ -13,13 +13,14 @@ import (
 	"github.com/omsu-informational-systems/alexey-shishin/internal/account"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/account/accounttest"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/health"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/registration"
 )
 
 func newBlockingConsumer(readyAfter int) *fakeSource {
 	return &fakeSource{
 		ready:      readyAfter == 0,
 		readyAfter: readyAfter,
-		msgs:       make(chan Reply, 16),
+		msgs:       make(chan registration.Reply, 16),
 	}
 }
 
@@ -42,7 +43,7 @@ func (b *lockedBuffer) String() string {
 	return b.buf.String()
 }
 
-func fastRetryFlow(producer *fakeProducer, consumer *fakeSource, logs *lockedBuffer) *Flow {
+func fastRetryFlow(producer *fakeProducer, consumer *fakeSource, logs *lockedBuffer) *registration.Flow {
 	flow := baseFlow(producer, consumer)
 	flow.Logger = slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	flow.ReadinessPollInterval = time.Millisecond
@@ -55,7 +56,7 @@ func fastRetryFlow(producer *fakeProducer, consumer *fakeSource, logs *lockedBuf
 	return flow
 }
 
-func replyTo(consumer *fakeSource, requestEventID string, status Status, reason string) Reply {
+func replyTo(consumer *fakeSource, requestEventID string, status registration.Status, reason string) registration.Reply {
 	reply := fakeReply(requestEventID, "acc-1", status, reason)
 	consumer.msgs <- reply
 
@@ -63,11 +64,13 @@ func replyTo(consumer *fakeSource, requestEventID string, status Status, reason 
 }
 
 func TestFlowRetriesAfterReadinessTimeoutAndRegistersOnSecondPass(t *testing.T) {
+	t.Parallel()
+
 	logs := &lockedBuffer{}
 	consumer := newBlockingConsumer(40)
 	producer := &fakeProducer{}
-	producer.publishFn = func(_, _, eventID string, _ RegistrationRequest) error {
-		replyTo(consumer, eventID, StatusRegistered, "")
+	producer.publishFn = func(_, _, eventID string, _ registration.RegistrationRequest) error {
+		replyTo(consumer, eventID, registration.StatusRegistered, "")
 
 		return nil
 	}
@@ -81,7 +84,7 @@ func TestFlowRetriesAfterReadinessTimeoutAndRegistersOnSecondPass(t *testing.T) 
 		t.Fatalf("expected the readiness timeout to be retried, got error %v", outcome.err)
 	}
 
-	if outcome.result.Status != StatusRegistered {
+	if outcome.result.Status != registration.StatusRegistered {
 		t.Fatalf("expected REGISTERED, got %s", outcome.result.Status)
 	}
 
@@ -106,17 +109,19 @@ func TestFlowRetriesAfterReadinessTimeoutAndRegistersOnSecondPass(t *testing.T) 
 }
 
 func TestFlowRetriesAfterProduceFailureAndRegisters(t *testing.T) {
+	t.Parallel()
+
 	logs := &lockedBuffer{}
 	consumer := newBlockingConsumer(0)
 	producer := &fakeProducer{}
 	calls := 0
-	producer.publishFn = func(_, _, eventID string, _ RegistrationRequest) error {
+	producer.publishFn = func(_, _, eventID string, _ registration.RegistrationRequest) error {
 		calls++
 		if calls == 1 {
 			return errors.New("broker unavailable")
 		}
 
-		replyTo(consumer, eventID, StatusRegistered, "")
+		replyTo(consumer, eventID, registration.StatusRegistered, "")
 
 		return nil
 	}
@@ -130,7 +135,7 @@ func TestFlowRetriesAfterProduceFailureAndRegisters(t *testing.T) {
 		t.Fatalf("expected the produce failure to be retried, got error %v", outcome.err)
 	}
 
-	if outcome.result.Status != StatusRegistered {
+	if outcome.result.Status != registration.StatusRegistered {
 		t.Fatalf("expected REGISTERED, got %s", outcome.result.Status)
 	}
 
@@ -144,6 +149,8 @@ func TestFlowRetriesAfterProduceFailureAndRegisters(t *testing.T) {
 }
 
 func TestFlowKeepsRetryingUntilContextIsDone(t *testing.T) {
+	t.Parallel()
+
 	logs := &lockedBuffer{}
 	consumer := newBlockingConsumer(0)
 	producer := &fakeProducer{}
@@ -152,7 +159,7 @@ func TestFlowKeepsRetryingUntilContextIsDone(t *testing.T) {
 	defer cancel()
 
 	calls := 0
-	producer.publishFn = func(_, _, _ string, _ RegistrationRequest) error {
+	producer.publishFn = func(_, _, _ string, _ registration.RegistrationRequest) error {
 		calls++
 		if calls == 4 {
 			cancel()
@@ -173,11 +180,13 @@ func TestFlowKeepsRetryingUntilContextIsDone(t *testing.T) {
 }
 
 func TestFlowDoesNotRetryOnRejected(t *testing.T) {
+	t.Parallel()
+
 	logs := &lockedBuffer{}
 	consumer := newBlockingConsumer(0)
 	producer := &fakeProducer{}
-	producer.publishFn = func(_, _, eventID string, _ RegistrationRequest) error {
-		replyTo(consumer, eventID, StatusRejected, "duplicate accountId")
+	producer.publishFn = func(_, _, eventID string, _ registration.RegistrationRequest) error {
+		replyTo(consumer, eventID, registration.StatusRejected, "duplicate accountId")
 
 		return nil
 	}
@@ -191,7 +200,7 @@ func TestFlowDoesNotRetryOnRejected(t *testing.T) {
 		t.Fatalf("REJECTED is a result, not an error: got %v", outcome.err)
 	}
 
-	if outcome.result.Status != StatusRejected || outcome.result.Reason != "duplicate accountId" {
+	if outcome.result.Status != registration.StatusRejected || outcome.result.Reason != "duplicate accountId" {
 		t.Fatalf("unexpected result %+v", outcome.result)
 	}
 
@@ -203,22 +212,26 @@ func TestFlowDoesNotRetryOnRejected(t *testing.T) {
 		t.Fatalf("expected no retry after REJECTED, got %d publishes", published)
 	}
 
-	status, details := flow.Health.Check(context.Background())
+	checked := flow.Health.Check(context.Background())
+
+	status, details := checked.Status, checked.Details
 	if status != health.StatusDOWN || details != "duplicate accountId" {
 		t.Fatalf("expected health DOWN with the reason, got %s %q", status, details)
 	}
 }
 
 func TestFlowLogsSentRequestWithoutSecretKey(t *testing.T) {
+	t.Parallel()
+
 	logs := &lockedBuffer{}
 	consumer := newBlockingConsumer(0)
 	producer := &fakeProducer{}
 
 	var requestEventID string
 
-	producer.publishFn = func(_, _, eventID string, _ RegistrationRequest) error {
+	producer.publishFn = func(_, _, eventID string, _ registration.RegistrationRequest) error {
 		requestEventID = eventID
-		replyTo(consumer, eventID, StatusRegistered, "")
+		replyTo(consumer, eventID, registration.StatusRegistered, "")
 
 		return nil
 	}
@@ -265,23 +278,25 @@ func TestFlowLogsSentRequestWithoutSecretKey(t *testing.T) {
 }
 
 func TestFlowResendsRequestAndAcceptsLateAnswerToTheFirstOne(t *testing.T) {
+	t.Parallel()
+
 	logs := &lockedBuffer{}
 	consumer := newBlockingConsumer(0)
 	producer := &fakeProducer{}
 
 	var (
 		firstEventID string
-		lateAnswer   Reply
+		lateAnswer   registration.Reply
 	)
 
 	calls := 0
-	producer.publishFn = func(_, _, eventID string, _ RegistrationRequest) error {
+	producer.publishFn = func(_, _, eventID string, _ registration.RegistrationRequest) error {
 		calls++
 		switch calls {
 		case 1:
 			firstEventID = eventID
 		case 2:
-			lateAnswer = replyTo(consumer, firstEventID, StatusRegistered, "")
+			lateAnswer = replyTo(consumer, firstEventID, registration.StatusRegistered, "")
 		}
 
 		return nil
@@ -296,7 +311,7 @@ func TestFlowResendsRequestAndAcceptsLateAnswerToTheFirstOne(t *testing.T) {
 		t.Fatalf("unexpected error %v", outcome.err)
 	}
 
-	if outcome.result.Status != StatusRegistered {
+	if outcome.result.Status != registration.StatusRegistered {
 		t.Fatalf("expected the late answer to the first request to be accepted, got %s", outcome.result.Status)
 	}
 
@@ -327,19 +342,21 @@ func TestFlowResendsRequestAndAcceptsLateAnswerToTheFirstOne(t *testing.T) {
 }
 
 func TestFlowAcceptsAnswerToTheResentRequestAndIgnoresForeignOnes(t *testing.T) {
+	t.Parallel()
+
 	logs := &lockedBuffer{}
 	consumer := newBlockingConsumer(0)
 	producer := &fakeProducer{}
 	calls := 0
 
-	var ownAnswer Reply
+	var ownAnswer registration.Reply
 
-	producer.publishFn = func(_, _, eventID string, _ RegistrationRequest) error {
+	producer.publishFn = func(_, _, eventID string, _ registration.RegistrationRequest) error {
 		calls++
 		if calls == 2 {
-			consumer.msgs <- fakeReply("someone-elses-event-id", "acc-1", StatusRegistered, "")
+			consumer.msgs <- fakeReply("someone-elses-event-id", "acc-1", registration.StatusRegistered, "")
 
-			ownAnswer = replyTo(consumer, eventID, StatusRegistered, "")
+			ownAnswer = replyTo(consumer, eventID, registration.StatusRegistered, "")
 		}
 
 		return nil
@@ -350,7 +367,7 @@ func TestFlowAcceptsAnswerToTheResentRequestAndIgnoresForeignOnes(t *testing.T) 
 	defer cancel()
 
 	outcome := awaitOutcome(t, runFlow(ctx, flow))
-	if outcome.err != nil || outcome.result.Status != StatusRegistered {
+	if outcome.err != nil || outcome.result.Status != registration.StatusRegistered {
 		t.Fatalf("expected REGISTERED, got %+v err=%v", outcome.result, outcome.err)
 	}
 
@@ -358,6 +375,8 @@ func TestFlowAcceptsAnswerToTheResentRequestAndIgnoresForeignOnes(t *testing.T) 
 }
 
 func TestFlowResendsWhileForeignResultsKeepArrivingFasterThanTheLogInterval(t *testing.T) {
+	t.Parallel()
+
 	logs := &lockedBuffer{}
 	consumer := newBlockingConsumer(0)
 	producer := &fakeProducer{}
@@ -366,7 +385,7 @@ func TestFlowResendsWhileForeignResultsKeepArrivingFasterThanTheLogInterval(t *t
 	var secondEventID string
 
 	calls := 0
-	producer.publishFn = func(_, _, eventID string, _ RegistrationRequest) error {
+	producer.publishFn = func(_, _, eventID string, _ registration.RegistrationRequest) error {
 		calls++
 		if calls == 2 {
 			secondEventID = eventID
@@ -384,7 +403,7 @@ func TestFlowResendsWhileForeignResultsKeepArrivingFasterThanTheLogInterval(t *t
 	defer cancel()
 
 	outcome := runFlow(ctx, flow)
-	foreign := fakeReply("someone-elses-event-id", "acc-999", StatusRegistered, "")
+	foreign := fakeReply("someone-elses-event-id", "acc-999", registration.StatusRegistered, "")
 
 feed:
 	for {
@@ -397,10 +416,10 @@ feed:
 		}
 	}
 
-	ownAnswer := replyTo(consumer, secondEventID, StatusRegistered, "")
+	ownAnswer := replyTo(consumer, secondEventID, registration.StatusRegistered, "")
 
 	got := awaitOutcome(t, outcome)
-	if got.err != nil || got.result.Status != StatusRegistered {
+	if got.err != nil || got.result.Status != registration.StatusRegistered {
 		t.Fatalf("expected REGISTERED, got %+v err=%v", got.result, got.err)
 	}
 

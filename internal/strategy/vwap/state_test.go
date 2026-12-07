@@ -1,4 +1,4 @@
-package vwap
+package vwap_test
 
 import (
 	"bytes"
@@ -11,9 +11,8 @@ import (
 
 	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/strategy"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/strategy/vwap"
 )
-
-var stateKey = market.SeriesKey{RunID: "run-1", Ticker: "SBER"}
 
 type stateOp struct {
 	observe bool
@@ -22,10 +21,10 @@ type stateOp struct {
 
 func statePlan() []stateOp {
 	day1 := func(n int, phase string, price float64) market.Candle {
-		return buildCandle("run-1", "SBER", int64(n+1), minute(n), "2026-12-01", phase, price, 10, false)
+		return vwap.BuildCandleForTest("run-1", "SBER", int64(n+1), vwap.MinuteForTest(n), "2026-12-01", phase, price, 10, false)
 	}
 	day2 := func(n int, phase string, price float64) market.Candle {
-		return buildCandle("run-1", "SBER", int64(n+1), minute(24*60+n), "2026-12-02", phase, price, 10, false)
+		return vwap.BuildCandleForTest("run-1", "SBER", int64(n+1), vwap.MinuteForTest(24*60+n), "2026-12-02", phase, price, 10, false)
 	}
 	main := string(market.SessionPhaseMainSession)
 
@@ -49,11 +48,7 @@ func statePlan() []stateOp {
 	}
 }
 
-func stateTestParams() Params {
-	return Params{Window: 3, MinCandles: 2, EntryDeviation: 0.05, ExitDeviation: 0.01, EntryLots: 1, AllowShort: true}
-}
-
-func applyOp(r *Reversion, op stateOp) (strategy.Decision, bool) {
+func applyOp(r *vwap.Reversion, op *stateOp) (strategy.Decision, bool) {
 	if op.observe {
 		r.Observe(op.candle)
 
@@ -63,10 +58,28 @@ func applyOp(r *Reversion, op stateOp) (strategy.Decision, bool) {
 	return r.Advance(op.candle), true
 }
 
+type decisionDumpForStateTest struct {
+	Signal            strategy.Signal
+	Confidence        float64
+	SuggestedQuantity int
+	DataQuality       strategy.DataQuality
+	Reason            string
+	Metadata          map[string]any
+}
+
 func decisionJSON(t *testing.T, d strategy.Decision) string {
 	t.Helper()
 
-	raw, err := json.Marshal(d)
+	dump := decisionDumpForStateTest{
+		Signal:            d.Signal(),
+		Confidence:        d.Confidence(),
+		SuggestedQuantity: d.SuggestedQuantity(),
+		DataQuality:       d.DataQuality(),
+		Reason:            d.Reason(),
+		Metadata:          d.Metadata(),
+	}
+
+	raw, err := json.Marshal(dump)
 	if err != nil {
 		t.Fatalf("marshal decision: %v", err)
 	}
@@ -82,11 +95,11 @@ type continuousRun struct {
 
 func runContinuously(t *testing.T, plan []stateOp) continuousRun {
 	t.Helper()
-	r := newTestReversion(t, stateTestParams())
+	r := vwap.NewTestReversionForTest(t, vwap.StateTestParamsForTest())
 	run := continuousRun{rules: map[string]bool{}}
 
-	for _, op := range plan {
-		decision, decided := applyOp(r, op)
+	for i := range plan {
+		decision, decided := applyOp(r, &plan[i])
 		if decided {
 			run.decisions = append(run.decisions, decisionJSON(t, decision))
 			run.rules[decision.Metadata()["rule"].(string)] = true
@@ -94,7 +107,7 @@ func runContinuously(t *testing.T, plan []stateOp) continuousRun {
 			run.decisions = append(run.decisions, "")
 		}
 
-		snapshot, err := r.Snapshot(stateKey)
+		snapshot, err := r.Snapshot(vwap.StateKeyForTest())
 		if err != nil {
 			t.Fatalf("snapshot: %v", err)
 		}
@@ -106,9 +119,15 @@ func runContinuously(t *testing.T, plan []stateOp) continuousRun {
 }
 
 func TestStatePlanCoversEveryDecisionPathAcrossCuts(t *testing.T) {
+	t.Parallel()
+
 	run := runContinuously(t, statePlan())
 
-	for _, rule := range []string{ruleWarmup, ruleEntryBuy, ruleHoldPosition, ruleExitDateRollover, ruleExitReversion, ruleEntrySell, ruleExitFlatten} {
+	rules := []string{
+		vwap.RuleWarmupForTest, vwap.RuleEntryBuyForTest, vwap.RuleHoldPositionForTest, vwap.RuleExitDateRolloverForTest,
+		vwap.RuleExitReversionForTest, vwap.RuleEntrySellForTest, vwap.RuleExitFlattenForTest,
+	}
+	for _, rule := range rules {
 		if !run.rules[rule] {
 			t.Fatalf("expected the plan to exercise rule %s, got %v", rule, run.rules)
 		}
@@ -116,11 +135,13 @@ func TestStatePlanCoversEveryDecisionPathAcrossCuts(t *testing.T) {
 }
 
 func TestRestoredReversionMatchesContinuousRunAtEveryCut(t *testing.T) {
+	t.Parallel()
+
 	plan := statePlan()
 	run := runContinuously(t, plan)
 
 	for cut := range len(plan) - 1 {
-		restored := newTestReversion(t, stateTestParams())
+		restored := vwap.NewTestReversionForTest(t, vwap.StateTestParamsForTest())
 		if err := restored.Restore(run.snapshots[cut]); err != nil {
 			t.Fatalf("cut %d: restore: %v", cut, err)
 		}
@@ -133,7 +154,7 @@ func TestRestoredReversionMatchesContinuousRunAtEveryCut(t *testing.T) {
 		}
 
 		for next := cut + 1; next < len(plan); next++ {
-			decision, decided := applyOp(restored, plan[next])
+			decision, decided := applyOp(restored, &plan[next])
 			if !decided {
 				continue
 			}
@@ -146,15 +167,17 @@ func TestRestoredReversionMatchesContinuousRunAtEveryCut(t *testing.T) {
 }
 
 func TestSnapshotRestoreSnapshotRoundTripIsStable(t *testing.T) {
+	t.Parallel()
+
 	run := runContinuously(t, statePlan())
 
 	for cut, snapshot := range run.snapshots {
-		restored := newTestReversion(t, stateTestParams())
+		restored := vwap.NewTestReversionForTest(t, vwap.StateTestParamsForTest())
 		if err := restored.Restore(snapshot); err != nil {
 			t.Fatalf("cut %d: restore: %v", cut, err)
 		}
 
-		again, err := restored.Snapshot(stateKey)
+		again, err := restored.Snapshot(vwap.StateKeyForTest())
 		if err != nil {
 			t.Fatalf("cut %d: snapshot: %v", cut, err)
 		}
@@ -163,16 +186,22 @@ func TestSnapshotRestoreSnapshotRoundTripIsStable(t *testing.T) {
 			t.Fatalf("cut %d: snapshot changed after a restore round trip\nbefore: %+v\nafter:  %+v", cut, snapshot.State, again.State)
 		}
 
-		if again.Strategy != strategyName || again.Key != stateKey {
+		if again.Strategy != vwap.StrategyName() || again.Key != vwap.StateKeyForTest() {
 			t.Fatalf("cut %d: unexpected snapshot header %+v", cut, again)
 		}
 	}
 }
 
 func TestRestoreRejectsForeignStrategy(t *testing.T) {
-	r := newTestReversion(t, stateTestParams())
+	t.Parallel()
 
-	err := r.Restore(strategy.StateSnapshot{Key: stateKey, Strategy: "other", State: NewState(stateTestParams(), NewStateDay(false, "", time.Time{}, false, nil), 0, "", NoStateMemo())})
+	r := vwap.NewTestReversionForTest(t, vwap.StateTestParamsForTest())
+
+	state := vwap.NewState(
+		vwap.StateTestParamsForTest(), vwap.NewStateDay(false, "", time.Time{}, false, nil), 0, "", vwap.NoStateMemo(),
+	)
+
+	err := r.Restore(strategy.StateSnapshot{Key: vwap.StateKeyForTest(), Strategy: "other", State: state})
 	if err == nil {
 		t.Fatalf("expected an error for a foreign strategy")
 	}
@@ -180,54 +209,60 @@ func TestRestoreRejectsForeignStrategy(t *testing.T) {
 
 type foreignState struct{}
 
-func (foreignState) StrategyName() string { return strategyName }
+func (foreignState) StrategyName() string { return vwap.StrategyName() }
 
 func TestRestoreRejectsWrongStateType(t *testing.T) {
 	t.Parallel()
 
-	r := newTestReversion(t, stateTestParams())
+	r := vwap.NewTestReversionForTest(t, vwap.StateTestParamsForTest())
 
-	err := r.Restore(strategy.StateSnapshot{Key: stateKey, Strategy: strategyName, State: foreignState{}})
+	err := r.Restore(strategy.StateSnapshot{Key: vwap.StateKeyForTest(), Strategy: vwap.StrategyName(), State: foreignState{}})
 	if err == nil {
 		t.Fatalf("expected an error for a wrong state type")
 	}
 
-	if _, snapshotErr := r.Snapshot(stateKey); snapshotErr == nil {
+	if _, snapshotErr := r.Snapshot(vwap.StateKeyForTest()); snapshotErr == nil {
 		t.Fatalf("expected a failed restore to leave no series behind")
 	}
 }
 
 func TestSnapshotOfUnknownSeriesFails(t *testing.T) {
-	r := newTestReversion(t, stateTestParams())
+	t.Parallel()
 
-	if _, err := r.Snapshot(stateKey); err == nil {
+	r := vwap.NewTestReversionForTest(t, vwap.StateTestParamsForTest())
+
+	if _, err := r.Snapshot(vwap.StateKeyForTest()); err == nil {
 		t.Fatalf("expected an error for a series that was never seen")
 	}
 }
 
 func TestForgetDropsSeriesState(t *testing.T) {
-	r := newTestReversion(t, stateTestParams())
-	r.Advance(buildCandle("run-1", "SBER", 1, minute(0), "2026-12-01", string(market.SessionPhaseMainSession), 100, 10, false))
-	r.Advance(buildCandle("run-1", "SBER", 2, minute(1), "2026-12-01", string(market.SessionPhaseMainSession), 100, 10, false))
+	t.Parallel()
 
-	r.Forget(stateKey)
+	r := vwap.NewTestReversionForTest(t, vwap.StateTestParamsForTest())
+	r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 1, vwap.MinuteForTest(0), "2026-12-01", string(market.SessionPhaseMainSession), 100, 10, false))
+	r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 2, vwap.MinuteForTest(1), "2026-12-01", string(market.SessionPhaseMainSession), 100, 10, false))
 
-	if _, err := r.Snapshot(stateKey); err == nil {
+	r.Forget(vwap.StateKeyForTest())
+
+	if _, err := r.Snapshot(vwap.StateKeyForTest()); err == nil {
 		t.Fatalf("expected no state after Forget")
 	}
 
-	decision := r.Advance(buildCandle("run-1", "SBER", 3, minute(2), "2026-12-01", string(market.SessionPhaseMainSession), 100, 10, false))
+	decision := r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 3, vwap.MinuteForTest(2), "2026-12-01", string(market.SessionPhaseMainSession), 100, 10, false))
 	if size := decision.Metadata()["windowSize"]; size != 1 {
 		t.Fatalf("expected a fresh window of size 1 after Forget, got %v", size)
 	}
 }
 
 func TestForgetKeepsOtherSeries(t *testing.T) {
-	r := newTestReversion(t, stateTestParams())
-	r.Advance(buildCandle("run-1", "SBER", 1, minute(0), "2026-12-01", string(market.SessionPhaseMainSession), 100, 10, false))
-	r.Advance(buildCandle("run-1", "GAZP", 1, minute(0), "2026-12-01", string(market.SessionPhaseMainSession), 100, 10, false))
+	t.Parallel()
 
-	r.Forget(stateKey)
+	r := vwap.NewTestReversionForTest(t, vwap.StateTestParamsForTest())
+	r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 1, vwap.MinuteForTest(0), "2026-12-01", string(market.SessionPhaseMainSession), 100, 10, false))
+	r.Advance(vwap.BuildCandleForTest("run-1", "GAZP", 1, vwap.MinuteForTest(0), "2026-12-01", string(market.SessionPhaseMainSession), 100, 10, false))
+
+	r.Forget(vwap.StateKeyForTest())
 
 	if _, err := r.Snapshot(market.SeriesKey{RunID: "run-1", Ticker: "GAZP"}); err != nil {
 		t.Fatalf("expected the other series to survive Forget: %v", err)
@@ -235,31 +270,33 @@ func TestForgetKeepsOtherSeries(t *testing.T) {
 }
 
 func TestRestoreCutsWindowToSmallerCurrentCapacityAndWarns(t *testing.T) {
-	wide := newTestReversion(t, Params{Window: 5, MinCandles: 2, EntryDeviation: 0.05, ExitDeviation: 0.01, EntryLots: 1, AllowShort: true})
+	t.Parallel()
+
+	wide := vwap.NewTestReversionForTest(t, vwap.Params{Window: 5, MinCandles: 2, EntryDeviation: 0.05, ExitDeviation: 0.01, EntryLots: 1, AllowShort: true})
 	for i := range 5 {
-		wide.Advance(buildCandle("run-1", "SBER", int64(i+1), minute(i), "2026-12-01", string(market.SessionPhaseMainSession), 100, 10, false))
+		wide.Advance(vwap.BuildCandleForTest("run-1", "SBER", int64(i+1), vwap.MinuteForTest(i), "2026-12-01", string(market.SessionPhaseMainSession), 100, 10, false))
 	}
 
-	snapshot, err := wide.Snapshot(stateKey)
+	snapshot, err := wide.Snapshot(vwap.StateKeyForTest())
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
 
 	var logs bytes.Buffer
 
-	narrow := newTestReversion(t, stateTestParams())
+	narrow := vwap.NewTestReversionForTest(t, vwap.StateTestParamsForTest())
 
 	narrow.Logger = slog.New(slog.NewTextHandler(&logs, nil))
 	if err := narrow.Restore(snapshot); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
 
-	decision := narrow.Advance(buildCandle("run-1", "SBER", 6, minute(5), "2026-12-01", string(market.SessionPhaseMainSession), 100, 10, false))
+	decision := narrow.Advance(vwap.BuildCandleForTest("run-1", "SBER", 6, vwap.MinuteForTest(5), "2026-12-01", string(market.SessionPhaseMainSession), 100, 10, false))
 	if size := decision.Metadata()["windowSize"]; size != 3 {
 		t.Fatalf("expected the window cut to capacity 3, got %v", size)
 	}
 
-	if from, ok := decision.Metadata()["windowFrom"].(time.Time); !ok || !from.Equal(minute(3)) {
+	if from, ok := decision.Metadata()["windowFrom"].(time.Time); !ok || !from.Equal(vwap.MinuteForTest(3)) {
 		t.Fatalf("expected the window to start at the 4th candle, got %v", decision.Metadata()["windowFrom"])
 	}
 
@@ -269,17 +306,19 @@ func TestRestoreCutsWindowToSmallerCurrentCapacityAndWarns(t *testing.T) {
 }
 
 func TestRestoreWithSameParamsDoesNotWarn(t *testing.T) {
-	source := newTestReversion(t, stateTestParams())
-	source.Advance(buildCandle("run-1", "SBER", 1, minute(0), "2026-12-01", string(market.SessionPhaseMainSession), 100, 10, false))
+	t.Parallel()
 
-	snapshot, err := source.Snapshot(stateKey)
+	source := vwap.NewTestReversionForTest(t, vwap.StateTestParamsForTest())
+	source.Advance(vwap.BuildCandleForTest("run-1", "SBER", 1, vwap.MinuteForTest(0), "2026-12-01", string(market.SessionPhaseMainSession), 100, 10, false))
+
+	snapshot, err := source.Snapshot(vwap.StateKeyForTest())
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
 
 	var logs bytes.Buffer
 
-	target := newTestReversion(t, stateTestParams())
+	target := vwap.NewTestReversionForTest(t, vwap.StateTestParamsForTest())
 
 	target.Logger = slog.New(slog.NewTextHandler(&logs, nil))
 	if err := target.Restore(snapshot); err != nil {

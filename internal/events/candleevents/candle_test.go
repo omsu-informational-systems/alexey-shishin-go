@@ -9,6 +9,8 @@ import (
 )
 
 func TestCandleClosedPayloadRoundTrip(t *testing.T) {
+	t.Parallel()
+
 	original := candleevents.CandleClosedPayload{
 		RunID:          "run-1",
 		GroupID:        "group-1",
@@ -50,6 +52,8 @@ func TestCandleClosedPayloadRoundTrip(t *testing.T) {
 }
 
 func TestCandleClosedPayloadDecimalFieldsStayStrings(t *testing.T) {
+	t.Parallel()
+
 	payload := candleevents.CandleClosedPayload{Open: "100.50", High: "101.00", Low: "99.90", Close: "100.80", Volume: 1}
 
 	raw, err := json.Marshal(payload)

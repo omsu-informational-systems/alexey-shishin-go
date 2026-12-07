@@ -1,161 +1,180 @@
-package strategy
+package strategy_test
 
 import (
 	"math"
 	"testing"
 
 	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/strategy"
 )
 
-type panickingStrategy struct{}
-
-func (panickingStrategy) Advance(market.Candle) Decision {
-	panic("boom")
+func rawDecision(
+	signal strategy.Signal,
+	confidence float64,
+	quantity int,
+	dataQuality strategy.DataQuality,
+	reason string,
+	positionEffect strategy.PositionEffect,
+	targetPosition int,
+	hasTargetPosition bool,
+	diagnostics map[string]any,
+) strategy.Decision {
+	return strategy.NewRawDecisionFullForTest(
+		signal, confidence, quantity, dataQuality, reason, positionEffect, targetPosition, hasTargetPosition,
+		strategy.NewRawDiagnosticsForTest(diagnostics),
+	)
 }
 
-func rawDecision(signal Signal, confidence float64, quantity int, dataQuality DataQuality, reason string, positionEffect PositionEffect, targetPosition int, hasTargetPosition bool, diagnostics map[string]any) Decision {
-	values, err := NewDiagnostics(diagnostics)
-	if err != nil {
-		values = Diagnostics{}
-	}
-
-	return Decision{
-		signal:            signal,
-		confidence:        confidence,
-		suggestedQuantity: quantity,
-		dataQuality:       dataQuality,
-		reason:            reason,
-		positionEffect:    positionEffect,
-		targetPosition:    targetPosition,
-		hasTargetPosition: hasTargetPosition,
-		rule:              "NO_SIGNAL",
-		diagnostics:       values,
-	}
-}
-
-func validHoldDecision() Decision {
-	return rawDecision(SignalHold, 0, 0, DataQualityOK, "r", "", 0, false, map[string]any{})
+func validHoldDecision() strategy.Decision {
+	return rawDecision(strategy.SignalHold, 0, 0, strategy.DataQualityOK, "r", "", 0, false, map[string]any{})
 }
 
 func TestContractGuardPassesThroughValidHold(t *testing.T) {
-	g := NewContractGuard(fixedDecisionStrategy{decision: validHoldDecision()}, nil)
+	t.Parallel()
+
+	g := strategy.NewContractGuard(strategy.FixedDecisionStrategyForTest{Decision: validHoldDecision()}, nil)
 
 	got := g.Advance(market.Candle{})
-	if got.Signal() != SignalHold || got.DataQuality() != DataQualityOK {
+	if got.Signal() != strategy.SignalHold || got.DataQuality() != strategy.DataQualityOK {
 		t.Fatalf("expected valid HOLD to pass through unchanged, got %+v", got)
 	}
 }
 
 func TestContractGuardPassesThroughValidBuy(t *testing.T) {
-	d := rawDecision(SignalBuy, 0.5, 1, DataQualityOK, "r", "", 0, false, map[string]any{})
-	g := NewContractGuard(fixedDecisionStrategy{decision: d}, nil)
+	t.Parallel()
+
+	d := rawDecision(strategy.SignalBuy, 0.5, 1, strategy.DataQualityOK, "r", "", 0, false, map[string]any{})
+	g := strategy.NewContractGuard(strategy.FixedDecisionStrategyForTest{Decision: d}, nil)
 
 	got := g.Advance(market.Candle{})
-	if got.Signal() != SignalBuy || got.SuggestedQuantity() != 1 {
+	if got.Signal() != strategy.SignalBuy || got.SuggestedQuantity() != 1 {
 		t.Fatalf("expected valid BUY to pass through unchanged, got %+v", got)
 	}
 }
 
 func TestContractGuardPassesThroughValidSell(t *testing.T) {
-	d := rawDecision(SignalSell, 1, 2, DataQualityOK, "r", "", 0, false, map[string]any{})
-	g := NewContractGuard(fixedDecisionStrategy{decision: d}, nil)
+	t.Parallel()
+
+	d := rawDecision(strategy.SignalSell, 1, 2, strategy.DataQualityOK, "r", "", 0, false, map[string]any{})
+	g := strategy.NewContractGuard(strategy.FixedDecisionStrategyForTest{Decision: d}, nil)
 
 	got := g.Advance(market.Candle{})
-	if got.Signal() != SignalSell || got.SuggestedQuantity() != 2 {
+	if got.Signal() != strategy.SignalSell || got.SuggestedQuantity() != 2 {
 		t.Fatalf("expected valid SELL to pass through unchanged, got %+v", got)
 	}
 }
 
 func TestContractGuardReplacesUnknownSignal(t *testing.T) {
-	d := validHoldDecision()
-	d.signal = "BOGUS"
-	g := NewContractGuard(fixedDecisionStrategy{decision: d}, nil)
+	t.Parallel()
+
+	d := rawDecision(strategy.Signal("BOGUS"), 0, 0, strategy.DataQualityOK, "r", "", 0, false, map[string]any{})
+	g := strategy.NewContractGuard(strategy.FixedDecisionStrategyForTest{Decision: d}, nil)
 	got := g.Advance(market.Candle{})
 	assertDegradedHold(t, got)
 }
 
 func TestContractGuardReplacesNaNConfidence(t *testing.T) {
-	d := validHoldDecision()
-	d.confidence = math.NaN()
-	g := NewContractGuard(fixedDecisionStrategy{decision: d}, nil)
+	t.Parallel()
+
+	d := rawDecision(strategy.SignalHold, math.NaN(), 0, strategy.DataQualityOK, "r", "", 0, false, map[string]any{})
+	g := strategy.NewContractGuard(strategy.FixedDecisionStrategyForTest{Decision: d}, nil)
 	assertDegradedHold(t, g.Advance(market.Candle{}))
 }
 
 func TestContractGuardReplacesInfConfidence(t *testing.T) {
-	d := validHoldDecision()
-	d.confidence = math.Inf(1)
-	g := NewContractGuard(fixedDecisionStrategy{decision: d}, nil)
+	t.Parallel()
+
+	d := rawDecision(strategy.SignalHold, math.Inf(1), 0, strategy.DataQualityOK, "r", "", 0, false, map[string]any{})
+	g := strategy.NewContractGuard(strategy.FixedDecisionStrategyForTest{Decision: d}, nil)
 	assertDegradedHold(t, g.Advance(market.Candle{}))
 }
 
 func TestContractGuardReplacesConfidenceOutOfRange(t *testing.T) {
-	d := validHoldDecision()
-	d.confidence = 1.5
-	g := NewContractGuard(fixedDecisionStrategy{decision: d}, nil)
+	t.Parallel()
+
+	d := rawDecision(strategy.SignalHold, 1.5, 0, strategy.DataQualityOK, "r", "", 0, false, map[string]any{})
+	g := strategy.NewContractGuard(strategy.FixedDecisionStrategyForTest{Decision: d}, nil)
 	assertDegradedHold(t, g.Advance(market.Candle{}))
 }
 
 func TestContractGuardReplacesNegativeQuantity(t *testing.T) {
-	d := rawDecision(SignalBuy, 0, -1, DataQualityOK, "r", "", 0, false, nil)
-	g := NewContractGuard(fixedDecisionStrategy{decision: d}, nil)
+	t.Parallel()
+
+	d := rawDecision(strategy.SignalBuy, 0, -1, strategy.DataQualityOK, "r", "", 0, false, nil)
+	g := strategy.NewContractGuard(strategy.FixedDecisionStrategyForTest{Decision: d}, nil)
 	assertDegradedHold(t, g.Advance(market.Candle{}))
 }
 
 func TestContractGuardReplacesHoldWithNonZeroQuantity(t *testing.T) {
-	d := validHoldDecision()
-	d.suggestedQuantity = 1
-	g := NewContractGuard(fixedDecisionStrategy{decision: d}, nil)
+	t.Parallel()
+
+	d := rawDecision(strategy.SignalHold, 0, 1, strategy.DataQualityOK, "r", "", 0, false, nil)
+	g := strategy.NewContractGuard(strategy.FixedDecisionStrategyForTest{Decision: d}, nil)
 	assertDegradedHold(t, g.Advance(market.Candle{}))
 }
 
 func TestContractGuardReplacesBuyWithZeroQuantity(t *testing.T) {
-	d := rawDecision(SignalBuy, 0, 0, DataQualityOK, "r", "", 0, false, nil)
-	g := NewContractGuard(fixedDecisionStrategy{decision: d}, nil)
+	t.Parallel()
+
+	d := rawDecision(strategy.SignalBuy, 0, 0, strategy.DataQualityOK, "r", "", 0, false, nil)
+	g := strategy.NewContractGuard(strategy.FixedDecisionStrategyForTest{Decision: d}, nil)
 	assertDegradedHold(t, g.Advance(market.Candle{}))
 }
 
 func TestContractGuardReplacesUnknownDataQuality(t *testing.T) {
-	d := validHoldDecision()
-	d.dataQuality = "WEIRD"
-	g := NewContractGuard(fixedDecisionStrategy{decision: d}, nil)
+	t.Parallel()
+
+	d := rawDecision(strategy.SignalHold, 0, 0, strategy.DataQuality("WEIRD"), "r", "", 0, false, nil)
+	g := strategy.NewContractGuard(strategy.FixedDecisionStrategyForTest{Decision: d}, nil)
 	assertDegradedHold(t, g.Advance(market.Candle{}))
 }
 
 func TestContractGuardReplacesEmptyReason(t *testing.T) {
-	d := validHoldDecision()
-	d.reason = ""
-	g := NewContractGuard(fixedDecisionStrategy{decision: d}, nil)
+	t.Parallel()
+
+	d := rawDecision(strategy.SignalHold, 0, 0, strategy.DataQualityOK, "", "", 0, false, nil)
+	g := strategy.NewContractGuard(strategy.FixedDecisionStrategyForTest{Decision: d}, nil)
 	assertDegradedHold(t, g.Advance(market.Candle{}))
 }
 
 func TestContractGuardReplacesNonFiniteMetadataNumber(t *testing.T) {
-	d := validHoldDecision()
-	d.diagnostics = Diagnostics{values: map[string]any{"deviation": math.NaN()}}
-	g := NewContractGuard(fixedDecisionStrategy{decision: d}, nil)
+	t.Parallel()
+
+	d := rawDecision(
+		strategy.SignalHold, 0, 0, strategy.DataQualityOK, "r", "", 0, false,
+		map[string]any{"deviation": math.NaN()},
+	)
+	g := strategy.NewContractGuard(strategy.FixedDecisionStrategyForTest{Decision: d}, nil)
 	assertDegradedHold(t, g.Advance(market.Candle{}))
 }
 
 func TestContractGuardReplacesCloseWithoutTargetPositionZero(t *testing.T) {
-	d := rawDecision(SignalSell, 1, 1, DataQualityOK, "r", PositionEffectClose, 0, false, nil)
-	g := NewContractGuard(fixedDecisionStrategy{decision: d}, nil)
+	t.Parallel()
+
+	d := rawDecision(strategy.SignalSell, 1, 1, strategy.DataQualityOK, "r", strategy.PositionEffectClose, 0, false, nil)
+	g := strategy.NewContractGuard(strategy.FixedDecisionStrategyForTest{Decision: d}, nil)
 	assertDegradedHold(t, g.Advance(market.Candle{}))
 }
 
 func TestContractGuardReplacesCloseWithHoldSignal(t *testing.T) {
-	d := rawDecision(SignalHold, 0, 0, DataQualityOK, "r", PositionEffectClose, 0, true, nil)
-	g := NewContractGuard(fixedDecisionStrategy{decision: d}, nil)
+	t.Parallel()
+
+	d := rawDecision(strategy.SignalHold, 0, 0, strategy.DataQualityOK, "r", strategy.PositionEffectClose, 0, true, nil)
+	g := strategy.NewContractGuard(strategy.FixedDecisionStrategyForTest{Decision: d}, nil)
 	assertDegradedHold(t, g.Advance(market.Candle{}))
 }
 
 func TestContractGuardRecoversFromPanic(t *testing.T) {
-	g := NewContractGuard(panickingStrategy{}, nil)
+	t.Parallel()
+
+	g := strategy.NewContractGuard(strategy.PanickingStrategyForTest{}, nil)
 	assertDegradedHold(t, g.Advance(market.Candle{}))
 }
 
-func assertDegradedHold(t *testing.T, d Decision) {
+func assertDegradedHold(t *testing.T, d strategy.Decision) {
 	t.Helper()
 
-	if d.Signal() != SignalHold {
+	if d.Signal() != strategy.SignalHold {
 		t.Fatalf("expected replaced signal to be HOLD, got %q", d.Signal())
 	}
 
@@ -167,7 +186,7 @@ func assertDegradedHold(t *testing.T, d Decision) {
 		t.Fatalf("expected replaced suggestedQuantity to be 0, got %d", d.SuggestedQuantity())
 	}
 
-	if d.DataQuality() != DataQualityDegraded {
+	if d.DataQuality() != strategy.DataQualityDegraded {
 		t.Fatalf("expected replaced dataQuality to be DEGRADED, got %q", d.DataQuality())
 	}
 

@@ -268,7 +268,12 @@ func (f *Flow) publishRequest(ctx context.Context, st *runState) (time.Time, err
 	return f.clockOrDefault().Now(), nil
 }
 
-func (f *Flow) awaitResult(ctx context.Context, st *runState, publishedAt time.Time) (Result, bool, error) {
+type awaitIntervals struct {
+	logEvery    time.Duration
+	resendAfter time.Duration
+}
+
+func (f *Flow) resolveAwaitIntervals() awaitIntervals {
 	logEvery := f.AwaitLogInterval
 	if logEvery <= 0 {
 		logEvery = defaultAwaitLogInterval
@@ -279,6 +284,12 @@ func (f *Flow) awaitResult(ctx context.Context, st *runState, publishedAt time.T
 		resendAfter = defaultResendInterval
 	}
 
+	return awaitIntervals{logEvery: logEvery, resendAfter: resendAfter}
+}
+
+func (f *Flow) awaitResult(ctx context.Context, st *runState, publishedAt time.Time) (Result, bool, error) {
+	intervals := f.resolveAwaitIntervals()
+	logEvery, resendAfter := intervals.logEvery, intervals.resendAfter
 	ck := f.clockOrDefault()
 	lastLog := publishedAt
 
@@ -286,62 +297,102 @@ func (f *Flow) awaitResult(ctx context.Context, st *runState, publishedAt time.T
 		now := ck.Now()
 
 		elapsed := now.Sub(publishedAt)
-		if elapsed >= resendAfter || now.Sub(lastLog) >= logEvery {
+
+		progress := f.logAwaitProgress(st, now, lastLog, elapsed, logEvery, resendAfter)
+		if progress.logged {
 			lastLog = now
 
-			f.log().Info("awaiting registration result",
-				"correlationId", st.correlationID,
-				"accountId", f.Identity.AccountID(),
-				"requestsSent", len(st.sent),
-				"elapsed", elapsed.Round(time.Millisecond).String(),
-			)
-
-			if elapsed >= resendAfter {
+			if progress.due {
 				return Result{}, false, nil
 			}
 		}
 
-		var reply Reply
-		if st.pending != nil {
-			reply = *st.pending
-			st.pending = nil
-		} else {
-			deadline := lastLog.Add(logEvery)
-			if resendDeadline := publishedAt.Add(resendAfter); resendDeadline.Before(deadline) {
-				deadline = resendDeadline
-			}
+		reply, outcome, err := f.nextReply(ctx, ck, st, publishedAt, lastLog, logEvery, resendAfter)
 
-			sliceCtx, cancel := ck.WithDeadline(ctx, deadline)
-			fetched, fetchErr := f.Consumer.Fetch(sliceCtx)
-			sliceDone := sliceCtx.Err() != nil
-
-			cancel()
-
-			if fetchErr != nil {
-				if ctx.Err() != nil {
-					return Result{}, false, ctx.Err()
-				}
-
-				if sliceDone {
-					continue
-				}
-
-				f.log().Warn("registration result fetch failed, retrying", "error", fetchErr.Error())
-
-				if sleepErr := clock.Sleep(ctx, ck, defaultFetchRetryBackoff); sleepErr != nil {
-					return Result{}, false, sleepErr
-				}
-
-				continue
-			}
-
-			reply = fetched
+		switch outcome {
+		case replyOutcomeAbort:
+			return Result{}, false, err
+		case replyOutcomeRetry:
+			continue
+		case replyOutcomeReady:
 		}
 
 		if result, done := f.handleReply(ctx, st, reply); done {
 			return result, true, nil
 		}
 	}
+}
+
+type awaitProgress struct {
+	due    bool
+	logged bool
+}
+
+func (f *Flow) logAwaitProgress(
+	st *runState, now, lastLog time.Time, elapsed, logEvery, resendAfter time.Duration,
+) awaitProgress {
+	if elapsed < resendAfter && now.Sub(lastLog) < logEvery {
+		return awaitProgress{}
+	}
+
+	f.log().Info("awaiting registration result",
+		"correlationId", st.correlationID,
+		"accountId", f.Identity.AccountID(),
+		"requestsSent", len(st.sent),
+		"elapsed", elapsed.Round(time.Millisecond).String(),
+	)
+
+	return awaitProgress{due: elapsed >= resendAfter, logged: true}
+}
+
+type replyOutcome int
+
+const (
+	replyOutcomeReady replyOutcome = iota
+	replyOutcomeRetry
+	replyOutcomeAbort
+)
+
+func (f *Flow) nextReply(
+	ctx context.Context, ck clock.Clock, st *runState, publishedAt, lastLog time.Time, logEvery, resendAfter time.Duration,
+) (Reply, replyOutcome, error) {
+	if st.pending != nil {
+		reply := *st.pending
+		st.pending = nil
+
+		return reply, replyOutcomeReady, nil
+	}
+
+	deadline := lastLog.Add(logEvery)
+	if resendDeadline := publishedAt.Add(resendAfter); resendDeadline.Before(deadline) {
+		deadline = resendDeadline
+	}
+
+	sliceCtx, cancel := ck.WithDeadline(ctx, deadline)
+	fetched, fetchErr := f.Consumer.Fetch(sliceCtx)
+	sliceDone := sliceCtx.Err() != nil
+
+	cancel()
+
+	if fetchErr == nil {
+		return fetched, replyOutcomeReady, nil
+	}
+
+	if ctx.Err() != nil {
+		return Reply{}, replyOutcomeAbort, ctx.Err()
+	}
+
+	if sliceDone {
+		return Reply{}, replyOutcomeRetry, fetchErr
+	}
+
+	f.log().Warn("registration result fetch failed, retrying", "error", fetchErr.Error())
+
+	if sleepErr := clock.Sleep(ctx, ck, defaultFetchRetryBackoff); sleepErr != nil {
+		return Reply{}, replyOutcomeAbort, sleepErr
+	}
+
+	return Reply{}, replyOutcomeRetry, nil
 }
 
 func (f *Flow) handleReply(ctx context.Context, st *runState, reply Reply) (Result, bool) {

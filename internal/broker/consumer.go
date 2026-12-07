@@ -74,7 +74,10 @@ func NewKafkaConsumer(ctx context.Context, params ConsumerParams) (*KafkaConsume
 		ErrorLogger: errorLogger(params.Logger, params.Liveness, "consumer", params.Topic),
 	})
 
-	return newKafkaConsumer(reader, params.Topic, params.GroupID, params.Logger, params.Liveness, params.MaxAttempts, params.BackoffMin, params.BackoffMax), nil
+	return newConsumer(
+		reader, params.Topic, params.GroupID, params.Logger, params.Liveness,
+		params.MaxAttempts, params.BackoffMin, params.BackoffMax,
+	), nil
 }
 
 func errorLogger(logger *slog.Logger, liveness livenessRecorder, role, topic string) kafka.LoggerFunc {
@@ -82,7 +85,7 @@ func errorLogger(logger *slog.Logger, liveness livenessRecorder, role, topic str
 		logger = slog.Default()
 	}
 
-	return func(format string, args ...interface{}) {
+	return func(format string, args ...any) {
 		err := fmt.Errorf(format, args...)
 		logger.Warn("kafka client error", "role", role, "topic", topic, "error", err.Error())
 		recordIfSet(liveness, err)
@@ -124,7 +127,10 @@ func awaitTopic(ctx context.Context, params ConsumerParams, verify func(context.
 	}
 }
 
-func newKafkaConsumer(reader messageReader, topic, groupID string, logger *slog.Logger, liveness livenessRecorder, maxAttempts int, backoffMin, backoffMax time.Duration) *KafkaConsumer {
+func newConsumer(
+	reader messageReader, topic, groupID string, logger *slog.Logger, liveness livenessRecorder,
+	maxAttempts int, backoffMin, backoffMax time.Duration,
+) *KafkaConsumer {
 	if maxAttempts <= 0 {
 		maxAttempts = defaultMaxAttempts
 	}
@@ -287,10 +293,10 @@ func verifyTopicOnBroker(ctx context.Context, dialer *kafka.Dialer, addr, topic 
 	if err != nil {
 		return fmt.Errorf("dial: %w", err)
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 
-	if err := conn.SetDeadline(time.Now().Add(defaultDialTimeout)); err != nil {
-		return fmt.Errorf("set deadline: %w", err)
+	if deadlineErr := conn.SetDeadline(time.Now().Add(defaultDialTimeout)); deadlineErr != nil {
+		return fmt.Errorf("set deadline: %w", deadlineErr)
 	}
 
 	partitions, err := conn.ReadPartitions(topic)

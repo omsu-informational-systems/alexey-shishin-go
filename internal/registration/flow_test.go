@@ -1,4 +1,4 @@
-package registration
+package registration_test
 
 import (
 	"bytes"
@@ -17,6 +17,7 @@ import (
 	"github.com/omsu-informational-systems/alexey-shishin/internal/clock"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/health"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/ids"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/registration"
 )
 
 var fakeFlowStart = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -41,7 +42,7 @@ func pumpClock(f *clock.Fake, step time.Duration, stop <-chan struct{}) {
 	}
 }
 
-func startPump(flow *Flow) func() {
+func startPump(flow *registration.Flow) func() {
 	fake, ok := flow.Clock.(*clock.Fake)
 	if !ok {
 		return func() {}
@@ -58,7 +59,7 @@ func startPump(flow *Flow) func() {
 type publishedEvent struct {
 	eventID       string
 	correlationID string
-	request       RegistrationRequest
+	request       registration.RegistrationRequest
 }
 
 type fakeProducer struct {
@@ -68,10 +69,10 @@ type fakeProducer struct {
 	keys      []string
 	failFor   int
 	signal    chan publishedEvent
-	publishFn func(topic, key, eventID string, request RegistrationRequest) error
+	publishFn func(topic, key, eventID string, request registration.RegistrationRequest) error
 }
 
-func (p *fakeProducer) Publish(_ context.Context, topic, key, correlationID string, request RegistrationRequest) (string, error) {
+func (p *fakeProducer) Publish(_ context.Context, topic, key, correlationID string, request registration.RegistrationRequest) (string, error) {
 	p.mu.Lock()
 	idx := len(p.produced)
 	eventID := ids.NewV4()
@@ -128,23 +129,23 @@ type fakeSource struct {
 	readyAfter  int
 	readyChecks int
 	readyCalls  int
-	queue       []Reply
-	msgs        chan Reply
+	queue       []registration.Reply
+	msgs        chan registration.Reply
 	fetchErr    error
-	commits     []Reply
+	commits     []registration.Reply
 	commitErr   error
 	fetchCalls  int
 	primeCalls  int
-	primedReply *Reply
+	primedReply *registration.Reply
 }
 
-func (c *fakeSource) Fetch(ctx context.Context) (Reply, error) {
+func (c *fakeSource) Fetch(ctx context.Context) (registration.Reply, error) {
 	if c.msgs != nil {
 		select {
 		case reply := <-c.msgs:
 			return reply, nil
 		case <-ctx.Done():
-			return Reply{}, ctx.Err()
+			return registration.Reply{}, ctx.Err()
 		}
 	}
 
@@ -156,11 +157,11 @@ func (c *fakeSource) Fetch(ctx context.Context) (Reply, error) {
 		err := c.fetchErr
 		c.fetchErr = nil
 
-		return Reply{}, err
+		return registration.Reply{}, err
 	}
 
 	if len(c.queue) == 0 {
-		return Reply{}, errors.New("no more fake messages queued")
+		return registration.Reply{}, errors.New("no more fake messages queued")
 	}
 
 	reply := c.queue[0]
@@ -169,7 +170,7 @@ func (c *fakeSource) Fetch(ctx context.Context) (Reply, error) {
 	return reply, nil
 }
 
-func (c *fakeSource) Prime(_ context.Context) (Reply, bool) {
+func (c *fakeSource) Prime(_ context.Context) (registration.Reply, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -178,10 +179,10 @@ func (c *fakeSource) Prime(_ context.Context) (Reply, bool) {
 		return *c.primedReply, true
 	}
 
-	return Reply{}, false
+	return registration.Reply{}, false
 }
 
-func (c *fakeSource) Commit(_ context.Context, reply Reply) error {
+func (c *fakeSource) Commit(_ context.Context, reply registration.Reply) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -211,11 +212,11 @@ func (c *fakeSource) Ready() bool {
 }
 
 type flowOutcome struct {
-	result Result
+	result registration.Result
 	err    error
 }
 
-func runFlow(ctx context.Context, flow *Flow) <-chan flowOutcome {
+func runFlow(ctx context.Context, flow *registration.Flow) <-chan flowOutcome {
 	out := make(chan flowOutcome, 1)
 
 	stopPump := startPump(flow)
@@ -254,11 +255,11 @@ func testIdentity() account.Identity {
 	})
 }
 
-func fakeReply(causationID, accountID string, status Status, reason string) Reply {
-	return NewReply(accountID, causationID, status, reason, nil)
+func fakeReply(causationID, accountID string, status registration.Status, reason string) registration.Reply {
+	return registration.NewReply(accountID, causationID, status, reason, nil)
 }
 
-func assertOnlyCommitted(t *testing.T, source *fakeSource, want Reply) {
+func assertOnlyCommitted(t *testing.T, source *fakeSource, want registration.Reply) {
 	t.Helper()
 	source.mu.Lock()
 	defer source.mu.Unlock()
@@ -287,14 +288,14 @@ func (s *sequentialIDSource) NewID() string {
 	return fmt.Sprintf("id-%d", s.next)
 }
 
-func baseFlow(producer *fakeProducer, consumer *fakeSource) *Flow {
-	return &Flow{
+func baseFlow(producer *fakeProducer, consumer *fakeSource) *registration.Flow {
+	return &registration.Flow{
 		Producer:              producer,
 		Consumer:              consumer,
 		Identity:              testIdentity(),
 		RequestTopic:          "account.registration.request",
 		ResultTopic:           "account.registration.result",
-		Health:                NewHealthChecker(),
+		Health:                registration.NewHealthChecker(),
 		ReadinessPollInterval: time.Millisecond,
 		ReadinessTimeout:      50 * time.Millisecond,
 		Clock:                 clock.NewFake(fakeFlowStart),
@@ -303,6 +304,8 @@ func baseFlow(producer *fakeProducer, consumer *fakeSource) *Flow {
 }
 
 func TestFlowWaitsForReadinessBeforePublishing(t *testing.T) {
+	t.Parallel()
+
 	producer := &fakeProducer{}
 	consumer := &fakeSource{ready: false}
 	flow := baseFlow(producer, consumer)
@@ -336,6 +339,8 @@ func TestFlowWaitsForReadinessBeforePublishing(t *testing.T) {
 }
 
 func TestFlowRegisteredPathMarksHealthUPAndStartsNothingElse(t *testing.T) {
+	t.Parallel()
+
 	producer := &fakeProducer{}
 	consumer := &fakeSource{ready: true}
 	flow := baseFlow(producer, consumer)
@@ -359,7 +364,7 @@ func TestFlowRegisteredPathMarksHealthUPAndStartsNothingElse(t *testing.T) {
 	requestEventID := producer.produced[0].eventID
 	producer.mu.Unlock()
 
-	ourResult := fakeReply(requestEventID, "acc-1", StatusRegistered, "")
+	ourResult := fakeReply(requestEventID, "acc-1", registration.StatusRegistered, "")
 
 	consumer.mu.Lock()
 	consumer.queue = append(consumer.queue, ourResult)
@@ -372,11 +377,11 @@ func TestFlowRegisteredPathMarksHealthUPAndStartsNothingElse(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if res.Status != StatusRegistered {
+	if res.Status != registration.StatusRegistered {
 		t.Fatalf("expected REGISTERED, got %s", res.Status)
 	}
 
-	status, _ := flow.Health.Check(context.Background())
+	status := flow.Health.Check(context.Background()).Status
 	if status != health.StatusUP {
 		t.Fatalf("expected registration health UP, got %s", status)
 	}
@@ -417,7 +422,7 @@ func TestFlowRunUsesInjectedIDSourceForCorrelationID(t *testing.T) {
 	}
 
 	consumer.mu.Lock()
-	consumer.queue = append(consumer.queue, fakeReply(requestEventID, "acc-1", StatusRegistered, ""))
+	consumer.queue = append(consumer.queue, fakeReply(requestEventID, "acc-1", registration.StatusRegistered, ""))
 	consumer.mu.Unlock()
 
 	got := awaitOutcome(t, outcomeCh)
@@ -429,6 +434,8 @@ func TestFlowRunUsesInjectedIDSourceForCorrelationID(t *testing.T) {
 }
 
 func TestFlowRejectedPathMarksHealthDownWithReason(t *testing.T) {
+	t.Parallel()
+
 	producer := &fakeProducer{}
 	consumer := &fakeSource{ready: true}
 	flow := baseFlow(producer, consumer)
@@ -443,7 +450,7 @@ func TestFlowRejectedPathMarksHealthDownWithReason(t *testing.T) {
 	requestEventID := producer.produced[0].eventID
 	producer.mu.Unlock()
 
-	ourResult := fakeReply(requestEventID, "acc-1", StatusRejected, "duplicate accountId")
+	ourResult := fakeReply(requestEventID, "acc-1", registration.StatusRejected, "duplicate accountId")
 
 	consumer.mu.Lock()
 	consumer.queue = append(consumer.queue, ourResult)
@@ -456,7 +463,7 @@ func TestFlowRejectedPathMarksHealthDownWithReason(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if res.Status != StatusRejected {
+	if res.Status != registration.StatusRejected {
 		t.Fatalf("expected REJECTED, got %s", res.Status)
 	}
 
@@ -464,7 +471,9 @@ func TestFlowRejectedPathMarksHealthDownWithReason(t *testing.T) {
 		t.Fatalf("expected reason to be carried, got %q", res.Reason)
 	}
 
-	status, details := flow.Health.Check(context.Background())
+	checked := flow.Health.Check(context.Background())
+
+	status, details := checked.Status, checked.Details
 	if status != health.StatusDOWN {
 		t.Fatalf("expected registration health DOWN, got %s", status)
 	}
@@ -477,6 +486,8 @@ func TestFlowRejectedPathMarksHealthDownWithReason(t *testing.T) {
 }
 
 func TestFlowDoesNotCommitForeignMessagesAndCommitsOnlyOwn(t *testing.T) {
+	t.Parallel()
+
 	producer := &fakeProducer{}
 	consumer := &fakeSource{ready: true}
 	flow := baseFlow(producer, consumer)
@@ -491,15 +502,15 @@ func TestFlowDoesNotCommitForeignMessagesAndCommitsOnlyOwn(t *testing.T) {
 	requestEventID := producer.produced[0].eventID
 	producer.mu.Unlock()
 
-	otherStudentsResult := fakeReply("someone-elses-event-id", "acc-999", StatusRegistered, "")
-	ourResult := fakeReply(requestEventID, "acc-1", StatusRegistered, "")
+	otherStudentsResult := fakeReply("someone-elses-event-id", "acc-999", registration.StatusRegistered, "")
+	ourResult := fakeReply(requestEventID, "acc-1", registration.StatusRegistered, "")
 
 	consumer.mu.Lock()
 	consumer.queue = append(consumer.queue, otherStudentsResult, ourResult)
 	consumer.mu.Unlock()
 
 	res := awaitOutcome(t, outcomeCh).result
-	if res.Status != StatusRegistered {
+	if res.Status != registration.StatusRegistered {
 		t.Fatalf("expected REGISTERED from our own message, got %s", res.Status)
 	}
 
@@ -507,6 +518,8 @@ func TestFlowDoesNotCommitForeignMessagesAndCommitsOnlyOwn(t *testing.T) {
 }
 
 func TestFlowDoesNotCommitIrrelevantMessages(t *testing.T) {
+	t.Parallel()
+
 	producer := &fakeProducer{}
 	consumer := &fakeSource{ready: true}
 	flow := baseFlow(producer, consumer)
@@ -521,11 +534,11 @@ func TestFlowDoesNotCommitIrrelevantMessages(t *testing.T) {
 	requestEventID := producer.produced[0].eventID
 	producer.mu.Unlock()
 
-	foreignAccountOurCausation := fakeReply(requestEventID, "acc-999", StatusRegistered, "")
-	ourAccountForeignCausation := fakeReply("someone-elses-event-id", "acc-1", StatusRegistered, "")
-	missingCausation := fakeReply("", "acc-1", StatusRegistered, "")
-	unknownStatus := fakeReply(requestEventID, "acc-1", Status("PENDING"), "")
-	ourResult := fakeReply(requestEventID, "acc-1", StatusRegistered, "")
+	foreignAccountOurCausation := fakeReply(requestEventID, "acc-999", registration.StatusRegistered, "")
+	ourAccountForeignCausation := fakeReply("someone-elses-event-id", "acc-1", registration.StatusRegistered, "")
+	missingCausation := fakeReply("", "acc-1", registration.StatusRegistered, "")
+	unknownStatus := fakeReply(requestEventID, "acc-1", registration.Status("PENDING"), "")
+	ourResult := fakeReply(requestEventID, "acc-1", registration.StatusRegistered, "")
 
 	consumer.mu.Lock()
 	consumer.queue = append(consumer.queue,
@@ -538,7 +551,7 @@ func TestFlowDoesNotCommitIrrelevantMessages(t *testing.T) {
 	consumer.mu.Unlock()
 
 	res := awaitOutcome(t, outcomeCh).result
-	if res.Status != StatusRegistered {
+	if res.Status != registration.StatusRegistered {
 		t.Fatalf("expected REGISTERED from our own message, got %s", res.Status)
 	}
 
@@ -546,8 +559,10 @@ func TestFlowDoesNotCommitIrrelevantMessages(t *testing.T) {
 }
 
 func TestFlowSkipsWithoutCommitAForeignMessagePickedUpDuringPriming(t *testing.T) {
+	t.Parallel()
+
 	producer := &fakeProducer{}
-	preExisting := fakeReply("unrelated-event-id", "acc-999", StatusRegistered, "")
+	preExisting := fakeReply("unrelated-event-id", "acc-999", registration.StatusRegistered, "")
 	consumer := &fakeSource{ready: true, primedReply: &preExisting}
 	flow := baseFlow(producer, consumer)
 
@@ -561,14 +576,14 @@ func TestFlowSkipsWithoutCommitAForeignMessagePickedUpDuringPriming(t *testing.T
 	requestEventID := producer.produced[0].eventID
 	producer.mu.Unlock()
 
-	ourResult := fakeReply(requestEventID, "acc-1", StatusRegistered, "")
+	ourResult := fakeReply(requestEventID, "acc-1", registration.StatusRegistered, "")
 
 	consumer.mu.Lock()
 	consumer.queue = append(consumer.queue, ourResult)
 	consumer.mu.Unlock()
 
 	res := awaitOutcome(t, outcomeCh).result
-	if res.Status != StatusRegistered {
+	if res.Status != registration.StatusRegistered {
 		t.Fatalf("expected REGISTERED from our own message, got %s", res.Status)
 	}
 
@@ -576,6 +591,8 @@ func TestFlowSkipsWithoutCommitAForeignMessagePickedUpDuringPriming(t *testing.T
 }
 
 func TestFlowRetriesOnTransientFetchErrorWithoutCrashing(t *testing.T) {
+	t.Parallel()
+
 	producer := &fakeProducer{}
 	consumer := &fakeSource{ready: true, fetchErr: errors.New("broker unavailable")}
 	flow := baseFlow(producer, consumer)
@@ -592,11 +609,11 @@ func TestFlowRetriesOnTransientFetchErrorWithoutCrashing(t *testing.T) {
 	producer.mu.Unlock()
 
 	consumer.mu.Lock()
-	consumer.queue = append(consumer.queue, fakeReply(requestEventID, "acc-1", StatusRegistered, ""))
+	consumer.queue = append(consumer.queue, fakeReply(requestEventID, "acc-1", registration.StatusRegistered, ""))
 	consumer.mu.Unlock()
 
 	got := awaitOutcome(t, outcomeCh)
-	if got.result.Status != StatusRegistered {
+	if got.result.Status != registration.StatusRegistered {
 		t.Fatalf("expected eventual REGISTERED after transient error, got %s", got.result.Status)
 	}
 }

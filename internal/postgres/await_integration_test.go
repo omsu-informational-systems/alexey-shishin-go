@@ -65,6 +65,8 @@ func assertPermanentAwaitFailure(t *testing.T, params postgres.Params, wantCode 
 }
 
 func TestAwaitReadyFailsFastOnWrongPassword(t *testing.T) {
+	t.Parallel()
+
 	params := postgrestest.Create(t)
 	params.Password = "wrong-password-value"
 
@@ -72,13 +74,17 @@ func TestAwaitReadyFailsFastOnWrongPassword(t *testing.T) {
 }
 
 func TestAwaitReadyFailsFastOnMissingDatabase(t *testing.T) {
+	t.Parallel()
+
 	params := postgrestest.Create(t)
-	params.Database = params.Database + "_missing"
+	params.Database += "_missing"
 
 	assertPermanentAwaitFailure(t, params, "3D000")
 }
 
 func TestAwaitReadySucceedsOnReachableDatabase(t *testing.T) {
+	t.Parallel()
+
 	params := postgrestest.Create(t)
 	db := openPool(t, params)
 

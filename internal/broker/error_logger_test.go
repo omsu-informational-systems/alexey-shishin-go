@@ -1,4 +1,4 @@
-package broker
+package broker_test
 
 import (
 	"bytes"
@@ -9,18 +9,24 @@ import (
 	"time"
 
 	kafka "github.com/segmentio/kafka-go"
+
+	"github.com/omsu-informational-systems/alexey-shishin/internal/broker"
 )
 
 func TestErrorLoggerLogsWarnAndRecordsLivenessError(t *testing.T) {
+	t.Parallel()
+
 	var buf bytes.Buffer
 
 	logger := slog.New(slog.NewTextHandler(&buf, nil))
-	liveness := NewLivenessChecker("kafka-producer")
+	liveness := broker.NewLivenessChecker("kafka-producer")
 
-	errorLogger(logger, liveness, "consumer", "topic-a")("partition read failed: %v", "connection refused")
+	broker.NewTestErrorLogger(logger, liveness, "consumer", "topic-a")("partition read failed: %v", "connection refused")
 
-	status, detail := liveness.Check(context.Background())
-	if status != "DOWN" || detail != unavailableDetails {
+	checked := liveness.Check(context.Background())
+
+	status, detail := checked.Status, checked.Details
+	if status != "DOWN" || detail != broker.UnavailableDetails {
 		t.Fatalf("expected DOWN with generic details, got %v %q", status, detail)
 	}
 
@@ -31,12 +37,14 @@ func TestErrorLoggerLogsWarnAndRecordsLivenessError(t *testing.T) {
 }
 
 func TestCloseAfterErrorLoggerRecordsRecovery(t *testing.T) {
-	liveness := NewLivenessChecker("registration-reader")
-	c := newKafkaConsumer(&fakeReader{}, "t", "g", nil, liveness, 1, time.Millisecond, time.Millisecond)
+	t.Parallel()
 
-	errorLogger(nil, liveness, "consumer", "t")("Failed to join group: %v", "broker restart")
+	liveness := broker.NewLivenessChecker("registration-reader")
+	c := broker.NewTestConsumer(&fakeReader{}, "t", "g", nil, liveness, 1, time.Millisecond, time.Millisecond)
 
-	if status, _ := liveness.Check(context.Background()); status != "DOWN" {
+	broker.NewTestErrorLogger(nil, liveness, "consumer", "t")("Failed to join group: %v", "broker restart")
+
+	if status := liveness.Check(context.Background()).Status; status != "DOWN" {
 		t.Fatalf("expected DOWN after client error, got %v", status)
 	}
 
@@ -44,30 +52,34 @@ func TestCloseAfterErrorLoggerRecordsRecovery(t *testing.T) {
 		t.Fatalf("close: %v", err)
 	}
 
-	if status, _ := liveness.Check(context.Background()); status != "UP" {
+	if status := liveness.Check(context.Background()).Status; status != "UP" {
 		t.Fatalf("expected UP after clean close, got %v", status)
 	}
 }
 
 func TestFetchAfterErrorLoggerRecordsRecovery(t *testing.T) {
-	liveness := NewLivenessChecker("candle-reader")
-	c := newKafkaConsumer(&fakeReader{}, "t", "g", nil, liveness, 1, time.Millisecond, time.Millisecond)
+	t.Parallel()
 
-	errorLogger(nil, liveness, "consumer", "t")("Unable to establish connection: %v", "refused")
+	liveness := broker.NewLivenessChecker("candle-reader")
+	c := broker.NewTestConsumer(&fakeReader{}, "t", "g", nil, liveness, 1, time.Millisecond, time.Millisecond)
+
+	broker.NewTestErrorLogger(nil, liveness, "consumer", "t")("Unable to establish connection: %v", "refused")
 
 	if _, err := c.Fetch(context.Background()); err != nil {
 		t.Fatalf("fetch: %v", err)
 	}
 
-	if status, _ := liveness.Check(context.Background()); status != "UP" {
+	if status := liveness.Check(context.Background()).Status; status != "UP" {
 		t.Fatalf("expected UP after successful fetch, got %v", status)
 	}
 }
 
 func TestCloseTwiceIsSafe(t *testing.T) {
+	t.Parallel()
+
 	r := &fakeReader{}
 
-	c := newKafkaConsumer(r, "t", "g", nil, nil, 1, time.Millisecond, time.Millisecond)
+	c := broker.NewTestConsumer(r, "t", "g", nil, nil, 1, time.Millisecond, time.Millisecond)
 	if err := c.Close(); err != nil {
 		t.Fatalf("first close: %v", err)
 	}
@@ -78,18 +90,22 @@ func TestCloseTwiceIsSafe(t *testing.T) {
 }
 
 func TestMessageFromKafkaIsCommittableWithSourceCoordinates(t *testing.T) {
-	m := messageFromKafka(kafkaMessageForTest())
-	if !m.committable() {
+	t.Parallel()
+
+	m := broker.DecodeKafkaMessage(kafkaMessageForTest())
+	if !m.IsCommittable() {
 		t.Fatalf("expected a fetched message to be committable")
 	}
 
-	if m.source.Offset != 42 || m.source.Partition != 3 {
-		t.Fatalf("lost source coordinates: %+v", m.source)
+	if m.SourceOffset() != 42 || m.SourcePartition() != 3 {
+		t.Fatalf("lost source coordinates: offset=%d partition=%d", m.SourceOffset(), m.SourcePartition())
 	}
 }
 
 func TestBuiltMessageIsNotCommittable(t *testing.T) {
-	if NewMessage("t", []byte("k"), []byte("v")).committable() {
+	t.Parallel()
+
+	if broker.NewMessage("t", []byte("k"), []byte("v")).IsCommittable() {
 		t.Fatalf("expected a message without source not to be committable")
 	}
 }

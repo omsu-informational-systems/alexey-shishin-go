@@ -1,12 +1,16 @@
-package candles
+package candles_test
 
 import (
 	"context"
 	"testing"
+
+	"github.com/omsu-informational-systems/alexey-shishin/internal/candles"
 )
 
 func TestStatsSeparatesStateByRunIDAndTicker(t *testing.T) {
-	stats := NewStats()
+	t.Parallel()
+
+	stats := candles.NewStats()
 
 	for _, msg := range []struct {
 		run, ticker string
@@ -27,7 +31,9 @@ func TestStatsSeparatesStateByRunIDAndTicker(t *testing.T) {
 }
 
 func TestStatsLastProcessedSequenceNumberTracksMostRecentCandle(t *testing.T) {
-	stats := NewStats()
+	t.Parallel()
+
+	stats := candles.NewStats()
 
 	if seq := stats.LastProcessedSequenceNumber(); seq != nil {
 		t.Fatalf("expected nil before any candle processed, got %v", *seq)
@@ -45,7 +51,9 @@ func TestStatsLastProcessedSequenceNumberTracksMostRecentCandle(t *testing.T) {
 }
 
 func TestStatsRestoredSequenceNumberIsVisibleBeforeFirstCandle(t *testing.T) {
-	stats := NewStats()
+	t.Parallel()
+
+	stats := candles.NewStats()
 
 	stats.RestoreLastProcessedSequenceNumber(42)
 
@@ -60,7 +68,9 @@ func TestStatsRestoredSequenceNumberIsVisibleBeforeFirstCandle(t *testing.T) {
 }
 
 func TestStatsRestoreDoesNotOverwriteAlreadyObservedSequenceNumber(t *testing.T) {
-	stats := NewStats()
+	t.Parallel()
+
+	stats := candles.NewStats()
 
 	cc := decodeCandleClosed(t, candleMessage(t, "run-1", "SBER", 7))
 	if err := stats.HandleCandle(context.Background(), cc); err != nil {
@@ -76,7 +86,9 @@ func TestStatsRestoreDoesNotOverwriteAlreadyObservedSequenceNumber(t *testing.T)
 }
 
 func TestStatsCandleAfterRestoreReplacesRestoredSequenceNumber(t *testing.T) {
-	stats := NewStats()
+	t.Parallel()
+
+	stats := candles.NewStats()
 	stats.RestoreLastProcessedSequenceNumber(42)
 
 	cc := decodeCandleClosed(t, candleMessage(t, "run-1", "SBER", 43))

@@ -8,6 +8,8 @@ import (
 )
 
 func TestRecommendationCreatedPayloadFieldNames(t *testing.T) {
+	t.Parallel()
+
 	payload := recommendationevents.RecommendationCreatedPayload{
 		RecommendationID:  "rec-1",
 		SourceEventID:     "candle-1",
@@ -67,6 +69,8 @@ func TestRecommendationCreatedPayloadFieldNames(t *testing.T) {
 }
 
 func TestRecommendationCreatedPayloadZeroValuesStayPresent(t *testing.T) {
+	t.Parallel()
+
 	var payload recommendationevents.RecommendationCreatedPayload
 
 	payload.Metadata = map[string]any{}

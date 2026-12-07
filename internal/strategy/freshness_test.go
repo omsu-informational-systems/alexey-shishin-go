@@ -1,4 +1,4 @@
-package strategy
+package strategy_test
 
 import (
 	"bytes"
@@ -9,138 +9,139 @@ import (
 	"testing"
 	"time"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/strategy"
 )
 
-type fakeCandleHandler struct {
-	calls            int
-	lastCandleClosed market.CandleClosed
-	err              error
-}
-
-func (f *fakeCandleHandler) HandleCandle(_ context.Context, cc market.CandleClosed) error {
-	f.calls++
-	f.lastCandleClosed = cc
-
-	return f.err
-}
-
 func TestFreshnessGuardPassesFreshCandleToNext(t *testing.T) {
-	cc := loadCandleFixture(t)
-	next := &fakeCandleHandler{}
-	g := &FreshnessGuard{
+	t.Parallel()
+
+	cc := strategy.LoadCandleFixtureForTest(t)
+	next := &strategy.FakeCandleHandlerForTest{}
+	g := &strategy.FreshnessGuard{
 		Next:   next,
 		MaxAge: 20 * time.Second,
-		Clock:  fixedClock(cc.OccurredAt().Add(10 * time.Second)),
+		Clock:  strategy.FixedClockForTest(cc.OccurredAt().Add(10 * time.Second)),
 	}
 
 	if err := g.HandleCandle(context.Background(), cc); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if next.calls != 1 {
-		t.Fatalf("expected Next called once, got %d", next.calls)
+	if next.Calls != 1 {
+		t.Fatalf("expected Next called once, got %d", next.Calls)
 	}
 }
 
 func TestFreshnessGuardSkipsStaleCandle(t *testing.T) {
-	cc := loadCandleFixture(t)
-	next := &fakeCandleHandler{}
-	g := &FreshnessGuard{
+	t.Parallel()
+
+	cc := strategy.LoadCandleFixtureForTest(t)
+	next := &strategy.FakeCandleHandlerForTest{}
+	g := &strategy.FreshnessGuard{
 		Next:   next,
 		MaxAge: 20 * time.Second,
-		Clock:  fixedClock(cc.OccurredAt().Add(21 * time.Second)),
+		Clock:  strategy.FixedClockForTest(cc.OccurredAt().Add(21 * time.Second)),
 	}
 
 	if err := g.HandleCandle(context.Background(), cc); err != nil {
 		t.Fatalf("expected nil error for stale candle, got %v", err)
 	}
 
-	if next.calls != 0 {
-		t.Fatalf("expected Next not called, got %d calls", next.calls)
+	if next.Calls != 0 {
+		t.Fatalf("expected Next not called, got %d calls", next.Calls)
 	}
 }
 
 func TestFreshnessGuardAgeEqualToMaxAgeIsFresh(t *testing.T) {
-	cc := loadCandleFixture(t)
-	next := &fakeCandleHandler{}
-	g := &FreshnessGuard{
+	t.Parallel()
+
+	cc := strategy.LoadCandleFixtureForTest(t)
+	next := &strategy.FakeCandleHandlerForTest{}
+	g := &strategy.FreshnessGuard{
 		Next:   next,
 		MaxAge: 20 * time.Second,
-		Clock:  fixedClock(cc.OccurredAt().Add(20 * time.Second)),
+		Clock:  strategy.FixedClockForTest(cc.OccurredAt().Add(20 * time.Second)),
 	}
 
 	if err := g.HandleCandle(context.Background(), cc); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if next.calls != 1 {
-		t.Fatalf("expected boundary age to be fresh, Next called %d times", next.calls)
+	if next.Calls != 1 {
+		t.Fatalf("expected boundary age to be fresh, Next called %d times", next.Calls)
 	}
 }
 
 func TestFreshnessGuardAgeOneMillisecondOverMaxAgeIsStale(t *testing.T) {
-	cc := loadCandleFixture(t)
-	next := &fakeCandleHandler{}
-	g := &FreshnessGuard{
+	t.Parallel()
+
+	cc := strategy.LoadCandleFixtureForTest(t)
+	next := &strategy.FakeCandleHandlerForTest{}
+	g := &strategy.FreshnessGuard{
 		Next:   next,
 		MaxAge: 20 * time.Second,
-		Clock:  fixedClock(cc.OccurredAt().Add(20*time.Second + time.Millisecond)),
+		Clock:  strategy.FixedClockForTest(cc.OccurredAt().Add(20*time.Second + time.Millisecond)),
 	}
 
 	if err := g.HandleCandle(context.Background(), cc); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if next.calls != 0 {
-		t.Fatalf("expected age just over max to be stale, Next called %d times", next.calls)
+	if next.Calls != 0 {
+		t.Fatalf("expected age just over max to be stale, Next called %d times", next.Calls)
 	}
 }
 
 func TestFreshnessGuardNegativeAgeIsFresh(t *testing.T) {
-	cc := loadCandleFixture(t)
-	next := &fakeCandleHandler{}
-	g := &FreshnessGuard{
+	t.Parallel()
+
+	cc := strategy.LoadCandleFixtureForTest(t)
+	next := &strategy.FakeCandleHandlerForTest{}
+	g := &strategy.FreshnessGuard{
 		Next:   next,
 		MaxAge: 20 * time.Second,
-		Clock:  fixedClock(cc.OccurredAt().Add(-5 * time.Second)),
+		Clock:  strategy.FixedClockForTest(cc.OccurredAt().Add(-5 * time.Second)),
 	}
 
 	if err := g.HandleCandle(context.Background(), cc); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if next.calls != 1 {
-		t.Fatalf("expected negative age to be fresh, Next called %d times", next.calls)
+	if next.Calls != 1 {
+		t.Fatalf("expected negative age to be fresh, Next called %d times", next.Calls)
 	}
 }
 
 func TestFreshnessGuardZeroMaxAgeIsPassThrough(t *testing.T) {
-	cc := loadCandleFixture(t)
-	next := &fakeCandleHandler{}
-	g := &FreshnessGuard{
+	t.Parallel()
+
+	cc := strategy.LoadCandleFixtureForTest(t)
+	next := &strategy.FakeCandleHandlerForTest{}
+	g := &strategy.FreshnessGuard{
 		Next:   next,
 		MaxAge: 0,
-		Clock:  fixedClock(cc.OccurredAt().Add(10000 * time.Hour)),
+		Clock:  strategy.FixedClockForTest(cc.OccurredAt().Add(10000 * time.Hour)),
 	}
 
 	if err := g.HandleCandle(context.Background(), cc); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if next.calls != 1 {
-		t.Fatalf("expected MaxAge 0 to always pass through, Next called %d times", next.calls)
+	if next.Calls != 1 {
+		t.Fatalf("expected MaxAge 0 to always pass through, Next called %d times", next.Calls)
 	}
 }
 
 func TestFreshnessGuardCallsOnStaleForStaleCandle(t *testing.T) {
-	cc := loadCandleFixture(t)
-	next := &fakeCandleHandler{}
-	observer := &fakeCandleHandler{}
-	g := &FreshnessGuard{
+	t.Parallel()
+
+	cc := strategy.LoadCandleFixtureForTest(t)
+	next := &strategy.FakeCandleHandlerForTest{}
+	observer := &strategy.FakeCandleHandlerForTest{}
+	g := &strategy.FreshnessGuard{
 		Next:    next,
 		MaxAge:  20 * time.Second,
-		Clock:   fixedClock(cc.OccurredAt().Add(21 * time.Second)),
+		Clock:   strategy.FixedClockForTest(cc.OccurredAt().Add(21 * time.Second)),
 		OnStale: observer,
 	}
 
@@ -148,31 +149,33 @@ func TestFreshnessGuardCallsOnStaleForStaleCandle(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if observer.calls != 1 {
-		t.Fatalf("expected OnStale called once for a stale candle, got %d", observer.calls)
+	if observer.Calls != 1 {
+		t.Fatalf("expected OnStale called once for a stale candle, got %d", observer.Calls)
 	}
 
-	if observer.lastCandleClosed.Candle().RunID() != cc.Candle().RunID() {
-		t.Fatalf("expected OnStale to receive the stale payload, got %+v", observer.lastCandleClosed)
+	if observer.LastCandleClosed.Candle().RunID() != cc.Candle().RunID() {
+		t.Fatalf("expected OnStale to receive the stale payload, got %+v", observer.LastCandleClosed)
 	}
 
-	if observer.lastCandleClosed.EventID() != cc.EventID() {
-		t.Fatalf("expected OnStale to receive the stale envelope, got %+v", observer.lastCandleClosed)
+	if observer.LastCandleClosed.EventID() != cc.EventID() {
+		t.Fatalf("expected OnStale to receive the stale envelope, got %+v", observer.LastCandleClosed)
 	}
 
-	if next.calls != 0 {
-		t.Fatalf("expected Next not called for a stale candle, got %d calls", next.calls)
+	if next.Calls != 0 {
+		t.Fatalf("expected Next not called for a stale candle, got %d calls", next.Calls)
 	}
 }
 
 func TestFreshnessGuardDoesNotCallOnStaleForFreshCandle(t *testing.T) {
-	cc := loadCandleFixture(t)
-	next := &fakeCandleHandler{}
-	observer := &fakeCandleHandler{}
-	g := &FreshnessGuard{
+	t.Parallel()
+
+	cc := strategy.LoadCandleFixtureForTest(t)
+	next := &strategy.FakeCandleHandlerForTest{}
+	observer := &strategy.FakeCandleHandlerForTest{}
+	g := &strategy.FreshnessGuard{
 		Next:    next,
 		MaxAge:  20 * time.Second,
-		Clock:   fixedClock(cc.OccurredAt().Add(10 * time.Second)),
+		Clock:   strategy.FixedClockForTest(cc.OccurredAt().Add(10 * time.Second)),
 		OnStale: observer,
 	}
 
@@ -180,20 +183,22 @@ func TestFreshnessGuardDoesNotCallOnStaleForFreshCandle(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if observer.calls != 0 {
-		t.Fatalf("expected OnStale not called for a fresh candle, got %d", observer.calls)
+	if observer.Calls != 0 {
+		t.Fatalf("expected OnStale not called for a fresh candle, got %d", observer.Calls)
 	}
 }
 
 func TestFreshnessGuardPropagatesOnStaleError(t *testing.T) {
-	cc := loadCandleFixture(t)
+	t.Parallel()
+
+	cc := strategy.LoadCandleFixtureForTest(t)
 	failure := errors.New("storage down")
-	next := &fakeCandleHandler{}
-	onStale := &fakeCandleHandler{err: failure}
-	g := &FreshnessGuard{
+	next := &strategy.FakeCandleHandlerForTest{}
+	onStale := &strategy.FakeCandleHandlerForTest{Err: failure}
+	g := &strategy.FreshnessGuard{
 		Next:    next,
 		MaxAge:  20 * time.Second,
-		Clock:   fixedClock(cc.OccurredAt().Add(21 * time.Second)),
+		Clock:   strategy.FixedClockForTest(cc.OccurredAt().Add(21 * time.Second)),
 		OnStale: onStale,
 	}
 
@@ -202,40 +207,44 @@ func TestFreshnessGuardPropagatesOnStaleError(t *testing.T) {
 		t.Fatalf("expected OnStale error to propagate, got %v", err)
 	}
 
-	if next.calls != 0 {
-		t.Fatalf("expected Next not called for a stale candle, got %d calls", next.calls)
+	if next.Calls != 0 {
+		t.Fatalf("expected Next not called for a stale candle, got %d calls", next.Calls)
 	}
 }
 
 func TestFreshnessGuardWithNilOnStaleBehavesAsBefore(t *testing.T) {
-	cc := loadCandleFixture(t)
-	next := &fakeCandleHandler{}
-	g := &FreshnessGuard{
+	t.Parallel()
+
+	cc := strategy.LoadCandleFixtureForTest(t)
+	next := &strategy.FakeCandleHandlerForTest{}
+	g := &strategy.FreshnessGuard{
 		Next:   next,
 		MaxAge: 20 * time.Second,
-		Clock:  fixedClock(cc.OccurredAt().Add(21 * time.Second)),
+		Clock:  strategy.FixedClockForTest(cc.OccurredAt().Add(21 * time.Second)),
 	}
 
 	if err := g.HandleCandle(context.Background(), cc); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if next.calls != 0 {
-		t.Fatalf("expected Next not called for a stale candle, got %d calls", next.calls)
+	if next.Calls != 0 {
+		t.Fatalf("expected Next not called for a stale candle, got %d calls", next.Calls)
 	}
 }
 
 func TestFreshnessGuardStaleLogContainsKeyFieldsAndNoSecretKey(t *testing.T) {
-	cc := loadCandleFixture(t)
-	next := &fakeCandleHandler{}
+	t.Parallel()
+
+	cc := strategy.LoadCandleFixtureForTest(t)
+	next := &strategy.FakeCandleHandlerForTest{}
 
 	var buf bytes.Buffer
 
 	logger := slog.New(slog.NewTextHandler(&buf, nil))
-	g := &FreshnessGuard{
+	g := &strategy.FreshnessGuard{
 		Next:   next,
 		MaxAge: 20 * time.Second,
-		Clock:  fixedClock(cc.OccurredAt().Add(21 * time.Second)),
+		Clock:  strategy.FixedClockForTest(cc.OccurredAt().Add(21 * time.Second)),
 		Logger: logger,
 	}
 
@@ -254,7 +263,7 @@ func TestFreshnessGuardStaleLogContainsKeyFieldsAndNoSecretKey(t *testing.T) {
 		}
 	}
 
-	if strings.Contains(out, testIdentity().SecretKey()) {
+	if strings.Contains(out, strategy.TestIdentityForTest().SecretKey()) {
 		t.Fatalf("log output leaked secretKey: %s", out)
 	}
 }

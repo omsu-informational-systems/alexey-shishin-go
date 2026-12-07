@@ -1,4 +1,4 @@
-package ledger
+package ledger_test
 
 import (
 	"bytes"
@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/omsu-informational-systems/alexey-shishin/internal/ledger"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
 )
 
@@ -31,20 +32,19 @@ func (h *scriptedHandler) HandleCandle(_ context.Context, cc market.CandleClosed
 	return err
 }
 
-func newRetrying(next candleHandler, sleeps *[]time.Duration) *RetryingHandler {
-	return &RetryingHandler{
-		Next:   next,
-		Logger: slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)),
-		sleep: func(_ context.Context, d time.Duration) error {
+func newRetrying(next candleHandler, sleeps *[]time.Duration) *ledger.RetryingHandler {
+	return ledger.NewRetryingHandlerForTest(next, slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)),
+		func(_ context.Context, d time.Duration) error {
 			*sleeps = append(*sleeps, d)
 
 			return nil
-		},
-	}
+		})
 }
 
 func TestRetryingHandlerRepeatsSameMessageUntilStoreRecovers(t *testing.T) {
-	unavailable := fmt.Errorf("strategy: journal prior: %w", fmt.Errorf("%w: connection refused", ErrUnavailable))
+	t.Parallel()
+
+	unavailable := fmt.Errorf("strategy: journal prior: %w", fmt.Errorf("%w: connection refused", ledger.ErrUnavailable))
 	next := &scriptedHandler{errs: []error{unavailable, unavailable, unavailable}}
 
 	var sleeps []time.Duration
@@ -69,6 +69,8 @@ func TestRetryingHandlerRepeatsSameMessageUntilStoreRecovers(t *testing.T) {
 }
 
 func TestRetryingHandlerReturnsPermanentErrorWithoutRetry(t *testing.T) {
+	t.Parallel()
+
 	permanent := errors.New("constraint violation")
 	next := &scriptedHandler{errs: []error{permanent}}
 
@@ -88,6 +90,8 @@ func TestRetryingHandlerReturnsPermanentErrorWithoutRetry(t *testing.T) {
 }
 
 func TestRetryingHandlerReturnsNilWithoutSleepOnSuccess(t *testing.T) {
+	t.Parallel()
+
 	next := &scriptedHandler{}
 
 	var sleeps []time.Duration
@@ -104,22 +108,21 @@ func TestRetryingHandlerReturnsNilWithoutSleepOnSuccess(t *testing.T) {
 }
 
 func TestRetryingHandlerStopsWhenContextIsCancelled(t *testing.T) {
-	next := &scriptedHandler{errs: []error{ErrUnavailable, ErrUnavailable, ErrUnavailable}}
+	t.Parallel()
+
+	next := &scriptedHandler{errs: []error{ledger.ErrUnavailable, ledger.ErrUnavailable, ledger.ErrUnavailable}}
 	ctx, cancel := context.WithCancel(context.Background())
-	handler := &RetryingHandler{
-		Next:   next,
-		Logger: slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)),
-		sleep: func(ctx context.Context, _ time.Duration) error {
+	handler := ledger.NewRetryingHandlerForTest(next, slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)),
+		func(ctx context.Context, _ time.Duration) error {
 			cancel()
 
 			return ctx.Err()
-		},
-	}
+		})
 	cc := candleOf(1, 100)
 
 	err := handler.HandleCandle(ctx, cc)
 
-	if !errors.Is(err, ErrUnavailable) {
+	if !errors.Is(err, ledger.ErrUnavailable) {
 		t.Fatalf("expected the unavailable error to be returned on cancellation, got %v", err)
 	}
 
@@ -129,8 +132,10 @@ func TestRetryingHandlerStopsWhenContextIsCancelled(t *testing.T) {
 }
 
 func TestRetryingHandlerUsesRealSleepWhenNoHookIsSet(t *testing.T) {
-	next := &scriptedHandler{errs: []error{ErrUnavailable}}
-	handler := &RetryingHandler{Next: next, Logger: slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))}
+	t.Parallel()
+
+	next := &scriptedHandler{errs: []error{ledger.ErrUnavailable}}
+	handler := &ledger.RetryingHandler{Next: next, Logger: slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
@@ -139,7 +144,7 @@ func TestRetryingHandlerUsesRealSleepWhenNoHookIsSet(t *testing.T) {
 
 	err := handler.HandleCandle(ctx, cc)
 
-	if !errors.Is(err, ErrUnavailable) {
+	if !errors.Is(err, ledger.ErrUnavailable) {
 		t.Fatalf("expected the unavailable error once the context expired, got %v", err)
 	}
 

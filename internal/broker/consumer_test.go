@@ -1,4 +1,4 @@
-package broker
+package broker_test
 
 import (
 	"context"
@@ -7,6 +7,8 @@ import (
 	"time"
 
 	kafka "github.com/segmentio/kafka-go"
+
+	"github.com/omsu-informational-systems/alexey-shishin/internal/broker"
 )
 
 type fakeReader struct {
@@ -20,7 +22,7 @@ type fakeReader struct {
 	toReturn        kafka.Message
 }
 
-func (f *fakeReader) FetchMessage(ctx context.Context) (kafka.Message, error) {
+func (f *fakeReader) FetchMessage(_ context.Context) (kafka.Message, error) {
 	f.fetchCalls++
 	if f.fetchCalls <= f.fetchFailTimes {
 		if f.fetchErr != nil {
@@ -33,7 +35,7 @@ func (f *fakeReader) FetchMessage(ctx context.Context) (kafka.Message, error) {
 	return f.toReturn, nil
 }
 
-func (f *fakeReader) CommitMessages(ctx context.Context, msgs ...kafka.Message) error {
+func (f *fakeReader) CommitMessages(_ context.Context, _ ...kafka.Message) error {
 	f.commitCalls++
 	if f.commitCalls <= f.commitFailTimes {
 		return errors.New("transient commit failure")
@@ -56,9 +58,11 @@ func (f *fakeReader) Close() error {
 }
 
 func TestFetchSucceedsAfterTransientRetries(t *testing.T) {
+	t.Parallel()
+
 	r := &fakeReader{fetchFailTimes: 2, toReturn: kafka.Message{Topic: "market.candle.closed", Value: []byte("{}")}}
-	liveness := NewLivenessChecker("candle-reader")
-	c := newKafkaConsumer(r, "market.candle.closed", "group.candles", nil, liveness, 5, time.Millisecond, time.Millisecond)
+	liveness := broker.NewLivenessChecker("candle-reader")
+	c := broker.NewTestConsumer(r, "market.candle.closed", "group.candles", nil, liveness, 5, time.Millisecond, time.Millisecond)
 
 	msg, err := c.Fetch(context.Background())
 	if err != nil {
@@ -73,15 +77,17 @@ func TestFetchSucceedsAfterTransientRetries(t *testing.T) {
 		t.Fatalf("unexpected topic: %q", msg.Topic)
 	}
 
-	status, _ := liveness.Check(context.Background())
+	status := liveness.Check(context.Background()).Status
 	if status != "UP" {
 		t.Fatalf("expected liveness UP, got %s", status)
 	}
 }
 
 func TestPrimeTriggersExactlyOneUnderlyingFetchCallEvenOnFailure(t *testing.T) {
+	t.Parallel()
+
 	r := &fakeReader{fetchFailTimes: 100}
-	c := newKafkaConsumer(r, "topic", "group", nil, nil, 5, time.Millisecond, time.Millisecond)
+	c := broker.NewTestConsumer(r, "topic", "group", nil, nil, 5, time.Millisecond, time.Millisecond)
 
 	_, ok := c.Prime(context.Background())
 	if ok {
@@ -94,9 +100,11 @@ func TestPrimeTriggersExactlyOneUnderlyingFetchCallEvenOnFailure(t *testing.T) {
 }
 
 func TestPrimeReturnsMessageAndRecordsLivenessOnSuccess(t *testing.T) {
+	t.Parallel()
+
 	r := &fakeReader{toReturn: kafka.Message{Topic: "account.registration.result", Value: []byte("{}")}}
-	liveness := NewLivenessChecker("registration-reader")
-	c := newKafkaConsumer(r, "account.registration.result", "group.registration", nil, liveness, 5, time.Millisecond, time.Millisecond)
+	liveness := broker.NewLivenessChecker("registration-reader")
+	c := broker.NewTestConsumer(r, "account.registration.result", "group.registration", nil, liveness, 5, time.Millisecond, time.Millisecond)
 
 	msg, ok := c.Prime(context.Background())
 	if !ok {
@@ -111,16 +119,18 @@ func TestPrimeReturnsMessageAndRecordsLivenessOnSuccess(t *testing.T) {
 		t.Fatalf("expected exactly 1 underlying fetch call, got %d", r.fetchCalls)
 	}
 
-	status, _ := liveness.Check(context.Background())
+	status := liveness.Check(context.Background()).Status
 	if status != "UP" {
 		t.Fatalf("expected liveness UP after a successful prime, got %s", status)
 	}
 }
 
 func TestFetchGivesUpAfterMaxAttemptsAndRecordsDown(t *testing.T) {
+	t.Parallel()
+
 	r := &fakeReader{fetchFailTimes: 100}
-	liveness := NewLivenessChecker("candle-reader")
-	c := newKafkaConsumer(r, "market.candle.closed", "group.candles", nil, liveness, 3, time.Millisecond, time.Millisecond)
+	liveness := broker.NewLivenessChecker("candle-reader")
+	c := broker.NewTestConsumer(r, "market.candle.closed", "group.candles", nil, liveness, 3, time.Millisecond, time.Millisecond)
 
 	_, err := c.Fetch(context.Background())
 	if err == nil {
@@ -131,15 +141,17 @@ func TestFetchGivesUpAfterMaxAttemptsAndRecordsDown(t *testing.T) {
 		t.Fatalf("expected exactly 3 attempts, got %d", r.fetchCalls)
 	}
 
-	status, _ := liveness.Check(context.Background())
+	status := liveness.Check(context.Background()).Status
 	if status != "DOWN" {
 		t.Fatalf("expected liveness DOWN, got %s", status)
 	}
 }
 
 func TestFetchDoesNotRetryOnContextCancelled(t *testing.T) {
+	t.Parallel()
+
 	r := &fakeReader{fetchFailTimes: 100, fetchErr: context.Canceled}
-	c := newKafkaConsumer(r, "topic", "group", nil, nil, 5, time.Millisecond, time.Millisecond)
+	c := broker.NewTestConsumer(r, "topic", "group", nil, nil, 5, time.Millisecond, time.Millisecond)
 
 	_, err := c.Fetch(context.Background())
 	if err == nil {
@@ -152,10 +164,12 @@ func TestFetchDoesNotRetryOnContextCancelled(t *testing.T) {
 }
 
 func TestCommitRetriesOnTransientFailureThenSucceeds(t *testing.T) {
-	r := &fakeReader{commitFailTimes: 2}
-	c := newKafkaConsumer(r, "topic", "group", nil, nil, 5, time.Millisecond, time.Millisecond)
+	t.Parallel()
 
-	if err := c.Commit(context.Background(), messageFromKafka(kafkaMessageForTest())); err != nil {
+	r := &fakeReader{commitFailTimes: 2}
+	c := broker.NewTestConsumer(r, "topic", "group", nil, nil, 5, time.Millisecond, time.Millisecond)
+
+	if err := c.Commit(context.Background(), broker.DecodeKafkaMessage(kafkaMessageForTest())); err != nil {
 		t.Fatalf("expected success after retries, got %v", err)
 	}
 
@@ -165,11 +179,13 @@ func TestCommitRetriesOnTransientFailureThenSucceeds(t *testing.T) {
 }
 
 func TestCommitRejectsMessageWithoutSourceAndNeverCallsReader(t *testing.T) {
-	r := &fakeReader{}
-	c := newKafkaConsumer(r, "topic", "group", nil, nil, 5, time.Millisecond, time.Millisecond)
+	t.Parallel()
 
-	err := c.Commit(context.Background(), NewMessage("topic", []byte("k"), []byte("v")))
-	if !errors.Is(err, ErrUncommittable) {
+	r := &fakeReader{}
+	c := broker.NewTestConsumer(r, "topic", "group", nil, nil, 5, time.Millisecond, time.Millisecond)
+
+	err := c.Commit(context.Background(), broker.NewMessage("topic", []byte("k"), []byte("v")))
+	if !errors.Is(err, broker.ErrUncommittable) {
 		t.Fatalf("expected ErrUncommittable, got %v", err)
 	}
 
@@ -182,7 +198,7 @@ func TestCommitOfFetchedMessageReachesReaderCommitMessages(t *testing.T) {
 	t.Parallel()
 
 	r := &fakeReader{toReturn: kafka.Message{Topic: "market.candle.closed", Value: []byte("{}")}}
-	c := newKafkaConsumer(r, "market.candle.closed", "group.candles", nil, nil, 5, time.Millisecond, time.Millisecond)
+	c := broker.NewTestConsumer(r, "market.candle.closed", "group.candles", nil, nil, 5, time.Millisecond, time.Millisecond)
 
 	msg, err := c.Fetch(context.Background())
 	if err != nil {
@@ -199,8 +215,10 @@ func TestCommitOfFetchedMessageReachesReaderCommitMessages(t *testing.T) {
 }
 
 func TestReadyReflectsRebalanceCount(t *testing.T) {
+	t.Parallel()
+
 	r := &fakeReader{rebalances: 0}
-	c := newKafkaConsumer(r, "topic", "group", nil, nil, 5, time.Millisecond, time.Millisecond)
+	c := broker.NewTestConsumer(r, "topic", "group", nil, nil, 5, time.Millisecond, time.Millisecond)
 
 	if c.Ready() {
 		t.Fatalf("expected not ready before any rebalance")
@@ -214,8 +232,10 @@ func TestReadyReflectsRebalanceCount(t *testing.T) {
 }
 
 func TestReadyStaysTrueAfterStatsCounterIsReset(t *testing.T) {
+	t.Parallel()
+
 	r := &fakeReader{rebalances: 1}
-	c := newKafkaConsumer(r, "topic", "group", nil, nil, 5, time.Millisecond, time.Millisecond)
+	c := broker.NewTestConsumer(r, "topic", "group", nil, nil, 5, time.Millisecond, time.Millisecond)
 
 	if !c.Ready() {
 		t.Fatalf("expected ready after a rebalance")
@@ -231,9 +251,11 @@ func TestReadyStaysTrueAfterStatsCounterIsReset(t *testing.T) {
 }
 
 func TestFetchDoesNotRecordLivenessDownWhenCallerContextIsDone(t *testing.T) {
+	t.Parallel()
+
 	r := &fakeReader{fetchFailTimes: 100, fetchErr: context.DeadlineExceeded}
-	liveness := NewLivenessChecker("registration-reader")
-	c := newKafkaConsumer(r, "topic", "group", nil, liveness, 5, time.Millisecond, time.Millisecond)
+	liveness := broker.NewLivenessChecker("registration-reader")
+	c := broker.NewTestConsumer(r, "topic", "group", nil, liveness, 5, time.Millisecond, time.Millisecond)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -242,15 +264,17 @@ func TestFetchDoesNotRecordLivenessDownWhenCallerContextIsDone(t *testing.T) {
 		t.Fatalf("expected error")
 	}
 
-	status, _ := liveness.Check(context.Background())
+	status := liveness.Check(context.Background()).Status
 	if status != "UNKNOWN" {
 		t.Fatalf("expected liveness untouched when the caller gave up, got %s", status)
 	}
 }
 
 func TestConsumerCloseClosesUnderlyingReader(t *testing.T) {
+	t.Parallel()
+
 	r := &fakeReader{}
-	c := newKafkaConsumer(r, "topic", "group", nil, nil, 5, time.Millisecond, time.Millisecond)
+	c := broker.NewTestConsumer(r, "topic", "group", nil, nil, 5, time.Millisecond, time.Millisecond)
 
 	if err := c.Close(); err != nil {
 		t.Fatalf("unexpected error: %v", err)

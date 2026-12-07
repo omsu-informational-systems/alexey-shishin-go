@@ -12,8 +12,8 @@ import (
 )
 
 const (
-	unavailableBackoffMin = 500 * time.Millisecond
-	unavailableBackoffMax = 5 * time.Second
+	unavailableBackoffFloor   = 500 * time.Millisecond
+	unavailableBackoffCeiling = 5 * time.Second
 )
 
 type Retrier struct {
@@ -38,7 +38,8 @@ func (r *Retrier) Do(ctx context.Context, operation string, call func() error) e
 			"error", err.Error(),
 		)
 
-		if sleepErr := r.sleep(ctx, retry.Backoff(attempt, unavailableBackoffMin, unavailableBackoffMax)); sleepErr != nil {
+		delay := retry.Backoff(attempt, unavailableBackoffFloor, unavailableBackoffCeiling)
+		if sleepErr := r.sleep(ctx, delay); sleepErr != nil {
 			return fmt.Errorf("%s: retry aborted: %w", operation, err)
 		}
 	}

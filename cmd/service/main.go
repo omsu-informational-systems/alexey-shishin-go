@@ -14,7 +14,6 @@ func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 
 	wired := wire(logger)
-	defer wired.stop()
 
 	lifecycle.Serve(&lifecycle.Options{
 		Server:          wired.server,
@@ -30,5 +29,6 @@ func main() {
 		Fatal:           func(message string, err error) { fatal(logger, message, err) },
 	})
 
+	wired.stop()
 	os.Exit(0)
 }

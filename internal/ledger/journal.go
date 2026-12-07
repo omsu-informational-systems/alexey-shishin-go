@@ -52,10 +52,10 @@ func (j *Journal) Prior(ctx context.Context, cc market.CandleClosed) (strategy.P
 		return strategy.Prior{Status: strategy.PriorNone}, nil
 	}
 
-	return priorOf(processed)
+	return decodePrior(processed)
 }
 
-func priorOf(processed Processed) (strategy.Prior, error) {
+func decodePrior(processed Processed) (strategy.Prior, error) {
 	if processed.Disposition == DispositionObserved {
 		return strategy.Prior{Status: strategy.PriorObserved}, nil
 	}
@@ -172,7 +172,7 @@ func recommendationRecordOf(
 		SuggestedQuantity: decision.SuggestedQuantity(),
 		DataQuality:       string(decision.DataQuality()),
 		Reason:            decision.Reason(),
-		Metadata:          metadataOrEmpty(decision.Metadata()),
+		Metadata:          nonEmptyMetadata(decision.Metadata()),
 	}, nil
 }
 
@@ -216,7 +216,7 @@ func recommendationOfRecord(record *RecommendationRecord) (strategy.Recommendati
 	})
 }
 
-func metadataOrEmpty(metadata map[string]any) map[string]any {
+func nonEmptyMetadata(metadata map[string]any) map[string]any {
 	if metadata == nil {
 		return map[string]any{}
 	}

@@ -13,7 +13,7 @@ type statesLoader interface {
 }
 
 type lastSequenceSource interface {
-	LastProcessedSequenceNumber(ctx context.Context) (int64, bool, error)
+	LastProcessedSequenceNumber(ctx context.Context) (SequenceLookup, error)
 }
 
 type restoreStore interface {
@@ -50,42 +50,53 @@ func (r *Restorer) Restore(ctx context.Context) error {
 		return fmt.Errorf("ledger: load strategy states: %w", err)
 	}
 
-	restored, skipped := 0, 0
+	outcome := r.restoreStates(records)
 
-	for _, record := range records {
-		snapshot := strategy.StateSnapshot{Key: record.Key, Strategy: record.Strategy, State: record.State}
-		if err := r.State.Restore(snapshot); err != nil {
-			skipped++
-
-			r.log().Warn("strategy state record skipped",
-				"runId", record.Key.RunID,
-				"ticker", record.Key.Ticker,
-				"error", err.Error(),
-			)
-
-			continue
-		}
-
-		restored++
-	}
-
-	last, found, err := r.Store.LastProcessedSequenceNumber(ctx)
+	lookup, err := r.Store.LastProcessedSequenceNumber(ctx)
 	if err != nil {
 		return fmt.Errorf("ledger: load last processed sequence number: %w", err)
 	}
 
 	var lastProcessed any
 
-	if found {
-		r.Sequence.RestoreLastProcessedSequenceNumber(last)
-		lastProcessed = last
+	if lookup.Found {
+		r.Sequence.RestoreLastProcessedSequenceNumber(lookup.Value)
+		lastProcessed = lookup.Value
 	}
 
 	r.log().Info("strategy state restored",
-		"series", restored,
-		"skipped", skipped,
+		"series", outcome.Restored,
+		"skipped", outcome.Skipped,
 		"lastProcessedSequenceNumber", lastProcessed,
 	)
 
 	return nil
+}
+
+type restoreOutcome struct {
+	Restored int
+	Skipped  int
+}
+
+func (r *Restorer) restoreStates(records []StateRecord) restoreOutcome {
+	outcome := restoreOutcome{}
+
+	for _, record := range records {
+		snapshot := strategy.StateSnapshot{Key: record.Key, Strategy: record.Strategy, State: record.State}
+		if restoreErr := r.State.Restore(snapshot); restoreErr != nil {
+			outcome.Skipped++
+
+			r.log().Warn("strategy state record skipped",
+				"runId", record.Key.RunID,
+				"ticker", record.Key.Ticker,
+				"error", restoreErr.Error(),
+			)
+
+			continue
+		}
+
+		outcome.Restored++
+	}
+
+	return outcome
 }

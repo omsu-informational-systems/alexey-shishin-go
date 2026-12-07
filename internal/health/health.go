@@ -18,7 +18,7 @@ type Component struct {
 
 type Checker interface {
 	Name() string
-	Check(ctx context.Context) (Status, string)
+	Check(ctx context.Context) Component
 }
 
 type Policy func(statuses []Status) Status
@@ -70,9 +70,9 @@ func (r *Registry) Aggregate(ctx context.Context) Report {
 	statuses := make([]Status, 0, len(r.checkers))
 
 	for _, c := range r.checkers {
-		status, details := c.Check(ctx)
-		components[c.Name()] = Component{Status: status, Details: details}
-		statuses = append(statuses, status)
+		component := c.Check(ctx)
+		components[c.Name()] = component
+		statuses = append(statuses, component.Status)
 	}
 
 	return Report{Status: r.policy(statuses), Components: components}

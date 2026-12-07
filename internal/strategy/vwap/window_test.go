@@ -1,32 +1,36 @@
-package vwap
+package vwap_test
 
-import "testing"
+import (
+	"testing"
 
-func barWithTP(tp, volume float64) bar {
-	return bar{typicalPrice: tp, close: tp, volume: volume}
-}
+	"github.com/omsu-informational-systems/alexey-shishin/internal/strategy/vwap"
+)
 
 func TestWindowFillsUpToCapacity(t *testing.T) {
-	w := newWindow(3)
-	w.add(barWithTP(10, 1))
-	w.add(barWithTP(20, 1))
+	t.Parallel()
 
-	if w.len() != 2 {
-		t.Fatalf("expected len 2, got %d", w.len())
+	w := vwap.NewWindowForTest(3)
+	w.Add(10, 10, 1)
+	w.Add(20, 20, 1)
+
+	if w.Len() != 2 {
+		t.Fatalf("expected len 2, got %d", w.Len())
 	}
 }
 
 func TestWindowEvictsOldestBeyondCapacity(t *testing.T) {
-	w := newWindow(2)
-	w.add(barWithTP(10, 1))
-	w.add(barWithTP(20, 1))
-	w.add(barWithTP(30, 1))
+	t.Parallel()
 
-	if w.len() != 2 {
-		t.Fatalf("expected len capped at 2, got %d", w.len())
+	w := vwap.NewWindowForTest(2)
+	w.Add(10, 10, 1)
+	w.Add(20, 20, 1)
+	w.Add(30, 30, 1)
+
+	if w.Len() != 2 {
+		t.Fatalf("expected len capped at 2, got %d", w.Len())
 	}
 
-	v, ok := w.vwap()
+	v, ok := w.VWAP()
 	if !ok {
 		t.Fatalf("expected vwap to be defined")
 	}
@@ -38,12 +42,14 @@ func TestWindowEvictsOldestBeyondCapacity(t *testing.T) {
 }
 
 func TestWindowVWAPOverLast3Bars(t *testing.T) {
-	w := newWindow(3)
-	w.add(barWithTP(10, 2))
-	w.add(barWithTP(20, 3))
-	w.add(barWithTP(30, 5))
+	t.Parallel()
 
-	v, ok := w.vwap()
+	w := vwap.NewWindowForTest(3)
+	w.Add(10, 10, 2)
+	w.Add(20, 20, 3)
+	w.Add(30, 30, 5)
+
+	v, ok := w.VWAP()
 	if !ok {
 		t.Fatalf("expected vwap to be defined")
 	}
@@ -55,11 +61,13 @@ func TestWindowVWAPOverLast3Bars(t *testing.T) {
 }
 
 func TestWindowVWAPUndefinedWhenVolumeSumIsZero(t *testing.T) {
-	w := newWindow(3)
-	w.add(barWithTP(10, 0))
-	w.add(barWithTP(20, 0))
+	t.Parallel()
 
-	_, ok := w.vwap()
+	w := vwap.NewWindowForTest(3)
+	w.Add(10, 10, 0)
+	w.Add(20, 20, 0)
+
+	_, ok := w.VWAP()
 	if ok {
 		t.Fatalf("expected vwap to be undefined when total volume is zero")
 	}

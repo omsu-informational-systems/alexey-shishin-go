@@ -1,53 +1,63 @@
-package retry
+package retry_test
 
 import (
 	"context"
 	"testing"
 	"time"
+
+	"github.com/omsu-informational-systems/alexey-shishin/internal/retry"
 )
 
 func TestBackoffGrowsExponentiallyAndCaps(t *testing.T) {
-	min := 100 * time.Millisecond
-	max := 1 * time.Second
+	t.Parallel()
 
-	if got := Backoff(1, min, max); got != min {
-		t.Fatalf("attempt 1: expected %v, got %v", min, got)
+	backoffMin := 100 * time.Millisecond
+	backoffMax := 1 * time.Second
+
+	if got := retry.Backoff(1, backoffMin, backoffMax); got != backoffMin {
+		t.Fatalf("attempt 1: expected %v, got %v", backoffMin, got)
 	}
 
-	if got := Backoff(2, min, max); got != 2*min {
-		t.Fatalf("attempt 2: expected %v, got %v", 2*min, got)
+	if got := retry.Backoff(2, backoffMin, backoffMax); got != 2*backoffMin {
+		t.Fatalf("attempt 2: expected %v, got %v", 2*backoffMin, got)
 	}
 
-	if got := Backoff(3, min, max); got != 4*min {
-		t.Fatalf("attempt 3: expected %v, got %v", 4*min, got)
+	if got := retry.Backoff(3, backoffMin, backoffMax); got != 4*backoffMin {
+		t.Fatalf("attempt 3: expected %v, got %v", 4*backoffMin, got)
 	}
 
-	if got := Backoff(10, min, max); got != max {
-		t.Fatalf("attempt 10: expected capped at %v, got %v", max, got)
+	if got := retry.Backoff(10, backoffMin, backoffMax); got != backoffMax {
+		t.Fatalf("attempt 10: expected capped at %v, got %v", backoffMax, got)
 	}
 }
 
 func TestBackoffFallsBackToDefaults(t *testing.T) {
-	if got := Backoff(1, 0, 0); got != defaultBackoffMin {
-		t.Fatalf("expected %v, got %v", defaultBackoffMin, got)
+	t.Parallel()
+
+	if got := retry.Backoff(1, 0, 0); got != retry.DefaultBackoffFloor {
+		t.Fatalf("expected %v, got %v", retry.DefaultBackoffFloor, got)
 	}
 
-	if got := Backoff(100, 0, 0); got != defaultBackoffMax {
-		t.Fatalf("expected %v, got %v", defaultBackoffMax, got)
+	if got := retry.Backoff(100, 0, 0); got != retry.DefaultBackoffCeiling {
+		t.Fatalf("expected %v, got %v", retry.DefaultBackoffCeiling, got)
 	}
 }
 
 func TestSleepOrDoneReturnsContextErrorWhenCancelled(t *testing.T) {
+	t.Parallel()
+
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	if err := SleepOrDone(ctx, time.Second); err == nil {
+	if err := retry.SleepOrDone(ctx, time.Second); err == nil {
 		t.Fatalf("expected context error, got nil")
 	}
 }
 
 func TestSleepOrDoneReturnsNilAfterDelay(t *testing.T) {
-	if err := SleepOrDone(context.Background(), time.Millisecond); err != nil {
+	t.Parallel()
+
+	if err := retry.SleepOrDone(context.Background(), time.Millisecond); err != nil {
 		t.Fatalf("expected nil, got %v", err)
 	}
 }

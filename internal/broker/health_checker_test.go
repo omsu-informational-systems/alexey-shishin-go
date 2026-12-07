@@ -1,27 +1,34 @@
-package broker
+package broker_test
 
 import (
 	"context"
 	"errors"
 	"testing"
 
+	"github.com/omsu-informational-systems/alexey-shishin/internal/broker"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/health"
 )
 
 func TestLivenessCheckerStartsUnknown(t *testing.T) {
-	c := NewLivenessChecker("candle-reader")
+	t.Parallel()
 
-	status, _ := c.Check(context.Background())
+	c := broker.NewLivenessChecker("candle-reader")
+
+	status := c.Check(context.Background()).Status
 	if status != health.StatusUNKNOWN {
 		t.Fatalf("expected UNKNOWN before any Record call, got %s", status)
 	}
 }
 
 func TestLivenessCheckerUpAfterSuccess(t *testing.T) {
-	c := NewLivenessChecker("candle-reader")
+	t.Parallel()
+
+	c := broker.NewLivenessChecker("candle-reader")
 	c.Record(nil)
 
-	status, details := c.Check(context.Background())
+	checked := c.Check(context.Background())
+
+	status, details := checked.Status, checked.Details
 	if status != health.StatusUP {
 		t.Fatalf("expected UP, got %s", status)
 	}
@@ -32,9 +39,11 @@ func TestLivenessCheckerUpAfterSuccess(t *testing.T) {
 }
 
 func TestLivenessCheckerDownAfterFailureDoesNotMaskOthers(t *testing.T) {
-	heartbeat := NewLivenessChecker("kafka-producer")
-	registration := NewLivenessChecker("registration-reader")
-	candles := NewLivenessChecker("candle-reader")
+	t.Parallel()
+
+	heartbeat := broker.NewLivenessChecker("kafka-producer")
+	registration := broker.NewLivenessChecker("registration-reader")
+	candles := broker.NewLivenessChecker("candle-reader")
 
 	heartbeat.Record(nil)
 	registration.Record(nil)
@@ -47,7 +56,7 @@ func TestLivenessCheckerDownAfterFailureDoesNotMaskOthers(t *testing.T) {
 		t.Fatalf("expected candle-reader DOWN, got %v", report.Components["candle-reader"])
 	}
 
-	if report.Components["candle-reader"].Details != unavailableDetails {
+	if report.Components["candle-reader"].Details != broker.UnavailableDetails {
 		t.Fatalf("expected generic details without the client error, got %q", report.Components["candle-reader"].Details)
 	}
 

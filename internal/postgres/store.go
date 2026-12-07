@@ -86,7 +86,7 @@ func (s *Store) SaveDecision(ctx context.Context, record ledger.DecisionRecord) 
 		return s.upsertState(ctx, tx, &record.State)
 	})
 
-	return classify("save decision", err)
+	return classifyError("save decision", err)
 }
 
 func (s *Store) SaveObservation(ctx context.Context, record ledger.ObservationRecord) error {
@@ -101,7 +101,7 @@ func (s *Store) SaveObservation(ctx context.Context, record ledger.ObservationRe
 		return s.upsertState(ctx, tx, &record.State)
 	})
 
-	return classify("save observation", err)
+	return classifyError("save observation", err)
 }
 
 func (s *Store) MarkPublished(ctx context.Context, sourceEventID string) error {
@@ -110,7 +110,7 @@ func (s *Store) MarkPublished(ctx context.Context, sourceEventID string) error {
 
 	_, err := s.pool.Exec(ctx, markPublishedSQL, sourceEventID)
 
-	return classify("mark published", err)
+	return classifyError("mark published", err)
 }
 
 func (s *Store) FindCandle(ctx context.Context, sourceEventID string) (ledger.Processed, bool, error) {
@@ -128,13 +128,13 @@ func (s *Store) FindCandle(ctx context.Context, sourceEventID string) (ledger.Pr
 	}
 
 	if err != nil {
-		return ledger.Processed{}, false, classify("find candle", err)
+		return ledger.Processed{}, false, classifyError("find candle", err)
 	}
 
 	if len(envelope) > 0 {
 		var recommendation ledger.RecommendationRecord
 		if err := decodeRecommendationEnvelope(envelope, &recommendation); err != nil {
-			return ledger.Processed{}, false, classify("decode recommendation", err)
+			return ledger.Processed{}, false, classifyError("decode recommendation", err)
 		}
 
 		processed.Recommendation = recommendation
@@ -158,12 +158,12 @@ func (s *Store) LoadState(ctx context.Context, key market.SeriesKey) (ledger.Sta
 	}
 
 	if err != nil {
-		return ledger.StateRecord{}, false, classify("load state", err)
+		return ledger.StateRecord{}, false, classifyError("load state", err)
 	}
 
 	decoded, err := s.codec.Decode(record.Strategy, state)
 	if err != nil {
-		return ledger.StateRecord{}, false, classify("decode state", err)
+		return ledger.StateRecord{}, false, classifyError("decode state", err)
 	}
 
 	record.State = decoded
@@ -177,7 +177,7 @@ func (s *Store) LoadStates(ctx context.Context) ([]ledger.StateRecord, error) {
 
 	rows, err := s.pool.Query(ctx, loadStatesSQL)
 	if err != nil {
-		return nil, classify("load states", err)
+		return nil, classifyError("load states", err)
 	}
 	defer rows.Close()
 
@@ -188,13 +188,18 @@ func (s *Store) LoadStates(ctx context.Context) ([]ledger.StateRecord, error) {
 			record ledger.StateRecord
 			state  []byte
 		)
-		if err := rows.Scan(&record.Key.RunID, &record.Key.Ticker, &record.Strategy, &state, &record.LastSequenceNumber, &record.LastSourceEventID); err != nil {
-			return nil, classify("scan state", err)
+
+		scanErr := rows.Scan(
+			&record.Key.RunID, &record.Key.Ticker, &record.Strategy,
+			&state, &record.LastSequenceNumber, &record.LastSourceEventID,
+		)
+		if scanErr != nil {
+			return nil, classifyError("scan state", scanErr)
 		}
 
 		decoded, err := s.codec.Decode(record.Strategy, state)
 		if err != nil {
-			return nil, classify("decode state", err)
+			return nil, classifyError("decode state", err)
 		}
 
 		record.State = decoded
@@ -202,13 +207,13 @@ func (s *Store) LoadStates(ctx context.Context) ([]ledger.StateRecord, error) {
 	}
 
 	if err := rows.Err(); err != nil {
-		return nil, classify("load states", err)
+		return nil, classifyError("load states", err)
 	}
 
 	return records, nil
 }
 
-func (s *Store) LastProcessedSequenceNumber(ctx context.Context) (int64, bool, error) {
+func (s *Store) LastProcessedSequenceNumber(ctx context.Context) (ledger.SequenceLookup, error) {
 	ctx, cancel := context.WithTimeout(ctx, operationTimeout)
 	defer cancel()
 
@@ -216,14 +221,14 @@ func (s *Store) LastProcessedSequenceNumber(ctx context.Context) (int64, bool, e
 
 	err := s.pool.QueryRow(ctx, lastSequenceSQL).Scan(&sequence)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return 0, false, nil
+		return ledger.SequenceLookup{}, nil
 	}
 
 	if err != nil {
-		return 0, false, classify("load last sequence number", err)
+		return ledger.SequenceLookup{}, classifyError("load last sequence number", err)
 	}
 
-	return sequence, true, nil
+	return ledger.SequenceLookup{Value: sequence, Found: true}, nil
 }
 
 func insertCandle(ctx context.Context, tx pgx.Tx, record ledger.CandleRecord) error {

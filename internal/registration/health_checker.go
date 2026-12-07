@@ -23,7 +23,7 @@ func NewHealthChecker() *HealthChecker {
 	return c
 }
 
-func (c *HealthChecker) Name() string {
+func (*HealthChecker) Name() string {
 	return "registration"
 }
 
@@ -35,8 +35,11 @@ func (c *HealthChecker) MarkRejected(reason string) {
 	c.state.Store(registrationState{status: health.StatusDOWN, details: reason})
 }
 
-func (c *HealthChecker) Check(ctx context.Context) (health.Status, string) {
-	s := c.state.Load().(registrationState)
+func (c *HealthChecker) Check(_ context.Context) health.Component {
+	s, ok := c.state.Load().(registrationState)
+	if !ok {
+		return health.Component{Status: health.StatusUNKNOWN}
+	}
 
-	return s.status, s.details
+	return health.Component{Status: s.status, Details: s.details}
 }

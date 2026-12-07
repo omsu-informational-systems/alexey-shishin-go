@@ -20,14 +20,14 @@ func NewHealthChecker(db pinger) *HealthChecker {
 	return &HealthChecker{db: db}
 }
 
-func (c *HealthChecker) Name() string {
+func (*HealthChecker) Name() string {
 	return "postgres"
 }
 
-func (c *HealthChecker) Check(ctx context.Context) (health.Status, string) {
+func (c *HealthChecker) Check(ctx context.Context) health.Component {
 	if err := c.db.Ping(ctx); err != nil {
-		return health.StatusDOWN, unavailableDetails
+		return health.Component{Status: health.StatusDOWN, Details: unavailableDetails}
 	}
 
-	return health.StatusUP, ""
+	return health.Component{Status: health.StatusUP}
 }

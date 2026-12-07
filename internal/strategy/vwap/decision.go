@@ -32,6 +32,8 @@ const (
 
 const entryConfidenceMultiplier = 2.0
 
+const round6Factor = 1e6
+
 func clamp01(v float64) float64 {
 	switch {
 	case math.IsNaN(v):
@@ -46,7 +48,7 @@ func clamp01(v float64) float64 {
 }
 
 func round6(v float64) float64 {
-	return math.Round(v*1e6) / 1e6
+	return math.Round(v*round6Factor) / round6Factor
 }
 
 type decisionContext struct {
@@ -166,7 +168,8 @@ func entryDecision(ctx *decisionContext, p entryDecisionParams) strategy.Decisio
 	m["exitThreshold"] = round6(exitThreshold)
 	reason := fmt.Sprintf(
 		"вход %s: close=%.6f, vwap=%.6f, отклонение=%.6f превышает порог входа %.6f, фаза=%s, дата=%s",
-		signal, round6(closePrice), round6(vwapValue), round6(deviation), round6(entryThreshold), ctx.sessionPhase, ctx.tradingDate,
+		signal, round6(closePrice), round6(vwapValue), round6(deviation), round6(entryThreshold),
+		ctx.sessionPhase, ctx.tradingDate,
 	)
 
 	return mustEntry(signal, confidence, lots, reason, ctx.rule, m)

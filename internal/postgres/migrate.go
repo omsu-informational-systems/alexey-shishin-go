@@ -27,7 +27,7 @@ type Migrator struct {
 	params  Params
 }
 
-func migrationConnConfig(params Params) (*pgx.ConnConfig, error) {
+func newMigrationConnConfig(params Params) (*pgx.ConnConfig, error) {
 	connConfig, err := pgx.ParseConfig(params.DSN())
 	if err != nil {
 		return nil, fmt.Errorf("postgres: parse connection settings: %w", params.redact(err))
@@ -39,7 +39,7 @@ func migrationConnConfig(params Params) (*pgx.ConnConfig, error) {
 }
 
 func NewMigrator(params Params) (*Migrator, error) {
-	connConfig, err := migrationConnConfig(params)
+	connConfig, err := newMigrationConnConfig(params)
 	if err != nil {
 		return nil, err
 	}
@@ -50,7 +50,7 @@ func NewMigrator(params Params) (*Migrator, error) {
 	if err != nil {
 		closeQuietly(db)
 
-		return nil, classifyMigration("migration driver", params.redact(err))
+		return nil, classifyMigrationError("migration driver", params.redact(err))
 	}
 
 	source, err := iofs.New(migrationsFS, migrationsDir)
@@ -78,7 +78,7 @@ func closeQuietly(db *sql.DB) {
 
 func (m *Migrator) Up() error {
 	if err := m.migrate.Up(); err != nil && !errors.Is(err, migrate.ErrNoChange) {
-		return classifyMigration("migrate up", m.params.redact(err))
+		return classifyMigrationError("migrate up", m.params.redact(err))
 	}
 
 	return nil
@@ -92,13 +92,18 @@ func (m *Migrator) Down() error {
 	return nil
 }
 
-func (m *Migrator) Version() (uint, bool, error) {
+type MigrationVersion struct {
+	Version uint
+	Dirty   bool
+}
+
+func (m *Migrator) Version() (MigrationVersion, error) {
 	version, dirty, err := m.migrate.Version()
 	if err != nil {
-		return 0, false, fmt.Errorf("postgres: migration version: %w", m.params.redact(err))
+		return MigrationVersion{}, fmt.Errorf("postgres: migration version: %w", m.params.redact(err))
 	}
 
-	return version, dirty, nil
+	return MigrationVersion{Version: version, Dirty: dirty}, nil
 }
 
 func (m *Migrator) Close() error {

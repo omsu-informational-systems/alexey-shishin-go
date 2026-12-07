@@ -1,10 +1,12 @@
-package postgres
+package postgres_test
 
 import (
 	"io/fs"
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/omsu-informational-systems/alexey-shishin/internal/postgres"
 )
 
 var expectedMigrationFiles = []string{
@@ -19,9 +21,11 @@ var expectedMigrationFiles = []string{
 }
 
 func TestEmbeddedMigrationsListEveryVersionAsUpDownPair(t *testing.T) {
+	t.Parallel()
+
 	var got []string
 
-	err := fs.WalkDir(migrationsFS, ".", func(path string, entry fs.DirEntry, err error) error {
+	err := fs.WalkDir(postgres.MigrationsFS, ".", func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -42,10 +46,12 @@ func TestEmbeddedMigrationsListEveryVersionAsUpDownPair(t *testing.T) {
 }
 
 func TestEmbeddedMigrationsHaveNoComments(t *testing.T) {
+	t.Parallel()
+
 	comment := regexp.MustCompile(`--|/\*`)
 
 	for _, name := range expectedMigrationFiles {
-		raw, err := migrationsFS.ReadFile(name)
+		raw, err := postgres.MigrationsFS.ReadFile(name)
 		if err != nil {
 			t.Fatalf("read %s: %v", name, err)
 		}
@@ -57,13 +63,15 @@ func TestEmbeddedMigrationsHaveNoComments(t *testing.T) {
 }
 
 func TestEveryDownMigrationDropsItsOwnTable(t *testing.T) {
+	t.Parallel()
+
 	tables := map[string]string{
 		"migrations/000001_create_candles.down.sql":         "candles",
 		"migrations/000002_create_recommendations.down.sql": "recommendations",
 		"migrations/000003_create_strategy_state.down.sql":  "strategy_state",
 	}
 	for name, table := range tables {
-		raw, err := migrationsFS.ReadFile(name)
+		raw, err := postgres.MigrationsFS.ReadFile(name)
 		if err != nil {
 			t.Fatalf("read %s: %v", name, err)
 		}
@@ -75,7 +83,9 @@ func TestEveryDownMigrationDropsItsOwnTable(t *testing.T) {
 }
 
 func TestProcessedAtIndexMigrationCreatesAndDropsItsIndex(t *testing.T) {
-	up, err := migrationsFS.ReadFile("migrations/000004_create_candles_processed_at_index.up.sql")
+	t.Parallel()
+
+	up, err := postgres.MigrationsFS.ReadFile("migrations/000004_create_candles_processed_at_index.up.sql")
 	if err != nil {
 		t.Fatalf("read up migration: %v", err)
 	}
@@ -84,7 +94,7 @@ func TestProcessedAtIndexMigrationCreatesAndDropsItsIndex(t *testing.T) {
 		t.Fatalf("expected the up migration to create candles_processed_at_idx, got %q", up)
 	}
 
-	down, err := migrationsFS.ReadFile("migrations/000004_create_candles_processed_at_index.down.sql")
+	down, err := postgres.MigrationsFS.ReadFile("migrations/000004_create_candles_processed_at_index.down.sql")
 	if err != nil {
 		t.Fatalf("read down migration: %v", err)
 	}

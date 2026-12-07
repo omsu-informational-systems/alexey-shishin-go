@@ -1,10 +1,11 @@
-package events
+package events_test
 
 import (
 	"encoding/json"
 	"testing"
 	"time"
 
+	"github.com/omsu-informational-systems/alexey-shishin/internal/events"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/events/candleevents"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/events/registrationevents"
 )
@@ -17,11 +18,13 @@ type fixedIDSource struct{ id string }
 
 func (s fixedIDSource) NewID() string { return s.id }
 
-func testEnvelopeFactory(id string, at time.Time) EnvelopeFactory {
-	return EnvelopeFactory{Clock: fixedClock{at: at}, IDs: fixedIDSource{id: id}}
+func testEnvelopeFactory(id string, at time.Time) events.EnvelopeFactory {
+	return events.EnvelopeFactory{Clock: fixedClock{at: at}, IDs: fixedIDSource{id: id}}
 }
 
 func TestEnvelopeRoundTrip(t *testing.T) {
+	t.Parallel()
+
 	causationID := "cause-123"
 	payload := candleevents.CandleClosedPayload{
 		RunID:          "run-1",
@@ -42,7 +45,7 @@ func TestEnvelopeRoundTrip(t *testing.T) {
 		t.Fatalf("marshal envelope: %v", err)
 	}
 
-	var decoded Envelope
+	var decoded events.Envelope
 	if err := json.Unmarshal(raw, &decoded); err != nil {
 		t.Fatalf("unmarshal envelope: %v", err)
 	}
@@ -55,7 +58,7 @@ func TestEnvelopeRoundTrip(t *testing.T) {
 		t.Fatalf("unexpected eventType: %q", decoded.EventType)
 	}
 
-	if decoded.SchemaVersion != SchemaVersion {
+	if decoded.SchemaVersion != events.SchemaVersion {
 		t.Fatalf("unexpected schemaVersion: %q", decoded.SchemaVersion)
 	}
 
@@ -74,6 +77,8 @@ func TestEnvelopeRoundTrip(t *testing.T) {
 }
 
 func TestEnvelopeCausationIDSerializedAsNullWhenNil(t *testing.T) {
+	t.Parallel()
+
 	factory := testEnvelopeFactory("event-2", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	e := factory.New("account.registration.request", "corr-2", "vwap-reversion", nil, registrationevents.RegistrationRequestPayload{})
 
@@ -106,10 +111,10 @@ func TestEnvelopeFactoryBuildsEnvelopeFromInjectedClockAndIDs(t *testing.T) {
 
 	got := factory.New("market.candle.closed", "corr-9", "vwap-reversion", &causationID, "payload-9")
 
-	want := Envelope{
+	want := events.Envelope{
 		EventID:       "event-9",
 		EventType:     "market.candle.closed",
-		SchemaVersion: SchemaVersion,
+		SchemaVersion: events.SchemaVersion,
 		OccurredAt:    at,
 		CorrelationID: "corr-9",
 		CausationID:   &causationID,

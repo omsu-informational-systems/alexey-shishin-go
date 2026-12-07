@@ -1,29 +1,33 @@
-package health
+package health_test
 
 import (
 	"context"
 	"testing"
+
+	"github.com/omsu-informational-systems/alexey-shishin/internal/health"
 )
 
 type stubChecker struct {
 	name    string
-	status  Status
+	status  health.Status
 	details string
 }
 
 func (s stubChecker) Name() string { return s.name }
 
-func (s stubChecker) Check(ctx context.Context) (Status, string) {
-	return s.status, s.details
+func (s stubChecker) Check(_ context.Context) health.Component {
+	return health.Component{Status: s.status, Details: s.details}
 }
 
 func TestAggregateEmptyRegistryIsUP(t *testing.T) {
-	r := NewRegistry()
+	t.Parallel()
+
+	r := health.NewRegistry()
 
 	report := r.Aggregate(context.Background())
 
-	if report.Status != StatusUP {
-		t.Fatalf("expected status %s, got %s", StatusUP, report.Status)
+	if report.Status != health.StatusUP {
+		t.Fatalf("expected status %s, got %s", health.StatusUP, report.Status)
 	}
 
 	if len(report.Components) != 0 {
@@ -32,14 +36,16 @@ func TestAggregateEmptyRegistryIsUP(t *testing.T) {
 }
 
 func TestAggregateOneDownIsDegraded(t *testing.T) {
-	r := NewRegistry(
-		stubChecker{name: "database", status: StatusDOWN, details: "connection unavailable"},
+	t.Parallel()
+
+	r := health.NewRegistry(
+		stubChecker{name: "database", status: health.StatusDOWN, details: "connection unavailable"},
 	)
 
 	report := r.Aggregate(context.Background())
 
-	if report.Status != StatusDEGRADED {
-		t.Fatalf("expected status %s, got %s", StatusDEGRADED, report.Status)
+	if report.Status != health.StatusDEGRADED {
+		t.Fatalf("expected status %s, got %s", health.StatusDEGRADED, report.Status)
 	}
 
 	component, ok := report.Components["database"]
@@ -47,64 +53,72 @@ func TestAggregateOneDownIsDegraded(t *testing.T) {
 		t.Fatalf("expected component %q in report", "database")
 	}
 
-	if component.Status != StatusDOWN {
-		t.Fatalf("expected component status %s, got %s", StatusDOWN, component.Status)
+	if component.Status != health.StatusDOWN {
+		t.Fatalf("expected component status %s, got %s", health.StatusDOWN, component.Status)
 	}
 }
 
 func TestAggregateUnknownDoesNotDegrade(t *testing.T) {
-	r := NewRegistry(
-		stubChecker{name: "cache", status: StatusUNKNOWN},
+	t.Parallel()
+
+	r := health.NewRegistry(
+		stubChecker{name: "cache", status: health.StatusUNKNOWN},
 	)
 
 	report := r.Aggregate(context.Background())
 
-	if report.Status != StatusUP {
-		t.Fatalf("expected status %s, got %s", StatusUP, report.Status)
+	if report.Status != health.StatusUP {
+		t.Fatalf("expected status %s, got %s", health.StatusUP, report.Status)
 	}
 }
 
 func TestAggregateRegistrationComponentUnknownBeforeRegistered(t *testing.T) {
-	r := NewRegistry(
-		stubChecker{name: "registration", status: StatusUNKNOWN},
+	t.Parallel()
+
+	r := health.NewRegistry(
+		stubChecker{name: "registration", status: health.StatusUNKNOWN},
 	)
 
 	report := r.Aggregate(context.Background())
 
-	if report.Status != StatusUP {
-		t.Fatalf("expected status %s while registration is still unknown, got %s", StatusUP, report.Status)
+	if report.Status != health.StatusUP {
+		t.Fatalf("expected status %s while registration is still unknown, got %s", health.StatusUP, report.Status)
 	}
 
-	if report.Components["registration"].Status != StatusUNKNOWN {
+	if report.Components["registration"].Status != health.StatusUNKNOWN {
 		t.Fatalf("expected registration component UNKNOWN, got %v", report.Components["registration"])
 	}
 }
 
 func TestAggregateRegistrationComponentUpAfterRegistered(t *testing.T) {
-	r := NewRegistry(
-		stubChecker{name: "registration", status: StatusUP},
+	t.Parallel()
+
+	r := health.NewRegistry(
+		stubChecker{name: "registration", status: health.StatusUP},
 	)
 
 	report := r.Aggregate(context.Background())
 
-	if report.Components["registration"].Status != StatusUP {
+	if report.Components["registration"].Status != health.StatusUP {
 		t.Fatalf("expected registration component UP, got %v", report.Components["registration"])
 	}
 }
 
 func TestAggregateRegistrationComponentDownWithReasonAfterRejected(t *testing.T) {
-	r := NewRegistry(
-		stubChecker{name: "registration", status: StatusDOWN, details: "duplicate accountId"},
+	t.Parallel()
+
+	r := health.NewRegistry(
+		stubChecker{name: "registration", status: health.StatusDOWN, details: "duplicate accountId"},
 	)
 
 	report := r.Aggregate(context.Background())
 
-	if report.Status != StatusDEGRADED {
-		t.Fatalf("expected overall status %s, got %s", StatusDEGRADED, report.Status)
+	if report.Status != health.StatusDEGRADED {
+		t.Fatalf("expected overall status %s, got %s", health.StatusDEGRADED, report.Status)
 	}
 
 	component := report.Components["registration"]
-	if component.Status != StatusDOWN {
+	if component.Status != health.StatusDOWN {
 		t.Fatalf("expected registration component DOWN, got %v", component)
 	}
 
@@ -114,27 +128,29 @@ func TestAggregateRegistrationComponentDownWithReasonAfterRejected(t *testing.T)
 }
 
 func TestAggregateBrokerCheckersAreIndependentAndDoNotMaskEachOther(t *testing.T) {
-	r := NewRegistry(
-		stubChecker{name: "kafka-producer", status: StatusUP},
-		stubChecker{name: "registration-reader", status: StatusUP},
-		stubChecker{name: "candle-reader", status: StatusDOWN, details: "connection refused"},
+	t.Parallel()
+
+	r := health.NewRegistry(
+		stubChecker{name: "kafka-producer", status: health.StatusUP},
+		stubChecker{name: "registration-reader", status: health.StatusUP},
+		stubChecker{name: "candle-reader", status: health.StatusDOWN, details: "connection refused"},
 	)
 
 	report := r.Aggregate(context.Background())
 
-	if report.Status != StatusDEGRADED {
-		t.Fatalf("expected overall status %s, got %s", StatusDEGRADED, report.Status)
+	if report.Status != health.StatusDEGRADED {
+		t.Fatalf("expected overall status %s, got %s", health.StatusDEGRADED, report.Status)
 	}
 
-	if report.Components["kafka-producer"].Status != StatusUP {
+	if report.Components["kafka-producer"].Status != health.StatusUP {
 		t.Fatalf("expected kafka-producer to remain UP, got %v", report.Components["kafka-producer"])
 	}
 
-	if report.Components["registration-reader"].Status != StatusUP {
+	if report.Components["registration-reader"].Status != health.StatusUP {
 		t.Fatalf("expected registration-reader to remain UP, got %v", report.Components["registration-reader"])
 	}
 
-	if report.Components["candle-reader"].Status != StatusDOWN {
+	if report.Components["candle-reader"].Status != health.StatusDOWN {
 		t.Fatalf("expected candle-reader DOWN to be visible, not masked, got %v", report.Components["candle-reader"])
 	}
 }

@@ -1,4 +1,4 @@
-package ledger
+package ledger_test
 
 import (
 	"context"
@@ -6,9 +6,13 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/omsu-informational-systems/alexey-shishin/internal/ledger"
 )
 
 func TestStaleRecorderObservesAndRecordsObservedCandle(t *testing.T) {
+	t.Parallel()
+
 	p := newPipeline(t)
 
 	if err := p.observe(t, 1, 100); err != nil {
@@ -20,7 +24,7 @@ func TestStaleRecorderObservesAndRecordsObservedCandle(t *testing.T) {
 	}
 
 	saved := p.store.observations[0]
-	if saved.Candle.Disposition != DispositionObserved || saved.Candle.SourceEventID != "candle-1" {
+	if saved.Candle.Disposition != ledger.DispositionObserved || saved.Candle.SourceEventID != "candle-1" {
 		t.Fatalf("unexpected candle record %+v", saved.Candle)
 	}
 
@@ -38,6 +42,8 @@ func TestStaleRecorderObservesAndRecordsObservedCandle(t *testing.T) {
 }
 
 func TestStaleRecorderSkipsAlreadyProcessedCandle(t *testing.T) {
+	t.Parallel()
+
 	p := newPipeline(t)
 	if err := p.decide(t, 1, 100); err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -64,6 +70,8 @@ func TestStaleRecorderSkipsAlreadyProcessedCandle(t *testing.T) {
 }
 
 func TestStaleRecorderLeavesUnpublishedRecommendationUnpublished(t *testing.T) {
+	t.Parallel()
+
 	p := newPipeline(t)
 
 	p.publisher.err = errBoom
@@ -83,6 +91,8 @@ func TestStaleRecorderLeavesUnpublishedRecommendationUnpublished(t *testing.T) {
 }
 
 func TestStaleRecorderPersistsObservationOutsideParentCancellation(t *testing.T) {
+	t.Parallel()
+
 	p := newPipeline(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -107,6 +117,8 @@ func TestStaleRecorderPersistsObservationOutsideParentCancellation(t *testing.T)
 }
 
 func TestStaleRecorderPropagatesFindError(t *testing.T) {
+	t.Parallel()
+
 	p := newPipeline(t)
 	p.store.findErr = errBoom
 
@@ -116,6 +128,8 @@ func TestStaleRecorderPropagatesFindError(t *testing.T) {
 }
 
 func TestStaleRecorderPropagatesSaveErrorAndForgetsSeries(t *testing.T) {
+	t.Parallel()
+
 	p := newPipeline(t)
 	p.store.saveObservationErr = errBoom
 
@@ -127,20 +141,22 @@ func TestStaleRecorderPropagatesSaveErrorAndForgetsSeries(t *testing.T) {
 		t.Fatalf("expected the series to be forgotten after a failed write")
 	}
 
-	if !p.sync.isDirty(testSeriesKey) {
+	if !p.sync.IsDirtyForTest(testSeriesKey) {
 		t.Fatalf("expected the series to be marked dirty")
 	}
 }
 
 func TestStaleRecorderDuplicateSaveReturnsNil(t *testing.T) {
+	t.Parallel()
+
 	p := newPipeline(t)
-	p.store.saveObservationErr = ErrAlreadyRecorded
+	p.store.saveObservationErr = ledger.ErrAlreadyRecorded
 
 	if err := p.observe(t, 1, 100); err != nil {
 		t.Fatalf("expected nil for a duplicate observation, got %v", err)
 	}
 
-	if !p.sync.isDirty(testSeriesKey) {
+	if !p.sync.IsDirtyForTest(testSeriesKey) {
 		t.Fatalf("expected the series to be marked dirty after a duplicate")
 	}
 }

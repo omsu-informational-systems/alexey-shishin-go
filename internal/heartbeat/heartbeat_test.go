@@ -1,4 +1,4 @@
-package heartbeat
+package heartbeat_test
 
 import (
 	"context"
@@ -14,6 +14,7 @@ import (
 	"github.com/omsu-informational-systems/alexey-shishin/internal/clock"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/events"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/events/heartbeatevents"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/heartbeat"
 )
 
 type fakeCounters struct {
@@ -37,7 +38,7 @@ type fakeProducer struct {
 	signal   chan events.Envelope
 }
 
-func (p *fakeProducer) Produce(ctx context.Context, topic, key string, event events.Envelope) error {
+func (p *fakeProducer) Produce(_ context.Context, topic, key string, event events.Envelope) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
@@ -95,10 +96,10 @@ func newManualTicker() *manualTicker {
 	}
 }
 
-func (m *manualTicker) factory(d time.Duration) (<-chan time.Time, func()) {
+func (m *manualTicker) factory(d time.Duration) heartbeat.TickerHandle {
 	m.interval <- d
 
-	return m.ticks, func() { close(m.stopped) }
+	return heartbeat.NewTickerHandle(m.ticks, func() { close(m.stopped) })
 }
 
 func decodeHeartbeat(t *testing.T, env *events.Envelope) heartbeatevents.HeartbeatPayload {
@@ -117,14 +118,14 @@ func TestHeartbeatSendUsesInjectedClockForSentAt(t *testing.T) {
 
 	producer := &fakeProducer{signal: make(chan events.Envelope, 16)}
 	fixed := time.Date(2026, 12, 6, 15, 30, 0, 0, time.UTC)
-	h := &Heartbeat{
+	h := &heartbeat.Heartbeat{
 		Producer: producer,
 		Topic:    "account.service.heartbeat",
 		Identity: testIdentity(),
 		Clock:    clock.NewFake(fixed),
 	}
 
-	h.send(context.Background())
+	h.TestSend(context.Background())
 
 	event := producer.next(t)
 
@@ -161,7 +162,7 @@ func TestHeartbeatSendUsesInjectedEnvelopeFactoryAndIDSource(t *testing.T) {
 
 	producer := &fakeProducer{signal: make(chan events.Envelope, 16)}
 	occurredAt := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
-	h := &Heartbeat{
+	h := &heartbeat.Heartbeat{
 		Producer:  producer,
 		Topic:     "account.service.heartbeat",
 		Identity:  testIdentity(),
@@ -169,7 +170,7 @@ func TestHeartbeatSendUsesInjectedEnvelopeFactoryAndIDSource(t *testing.T) {
 		IDs:       fixedIDSource{id: "correlation-id-1"},
 	}
 
-	h.send(context.Background())
+	h.TestSend(context.Background())
 
 	event := producer.next(t)
 	if event.EventID != "envelope-id-1" {
@@ -186,11 +187,13 @@ func TestHeartbeatSendUsesInjectedEnvelopeFactoryAndIDSource(t *testing.T) {
 }
 
 func TestHeartbeatSendPublishesUPWithIdentityAndCounters(t *testing.T) {
+	t.Parallel()
+
 	producer := &fakeProducer{signal: make(chan events.Envelope, 16)}
 	identity := testIdentity()
 	startedAt := time.Date(2026, 11, 27, 9, 0, 0, 0, time.UTC)
 	seq := 42
-	h := &Heartbeat{
+	h := &heartbeat.Heartbeat{
 		Producer:        producer,
 		Topic:           "account.service.heartbeat",
 		Identity:        identity,
@@ -203,7 +206,7 @@ func TestHeartbeatSendPublishesUPWithIdentityAndCounters(t *testing.T) {
 
 	before := time.Now().UTC()
 
-	h.send(context.Background())
+	h.TestSend(context.Background())
 
 	after := time.Now().UTC()
 
@@ -216,7 +219,7 @@ func TestHeartbeatSendPublishesUPWithIdentityAndCounters(t *testing.T) {
 		t.Fatalf("expected the accountId as the message key, got %q", producer.keys[0])
 	}
 
-	if event.EventType != eventTypeHeartbeat {
+	if event.EventType != heartbeat.EventTypeHeartbeat {
 		t.Fatalf("unexpected event type %q", event.EventType)
 	}
 
@@ -269,15 +272,19 @@ func TestHeartbeatSendPublishesUPWithIdentityAndCounters(t *testing.T) {
 }
 
 func TestHeartbeatSendKeepsSequenceNumberNullBeforeFirstCandle(t *testing.T) {
-	counterVariants := map[string]candleCounters{
+	t.Parallel()
+
+	counterVariants := map[string]heartbeat.CandleCounters{
 		"counters without candles": fakeCounters{},
 		"no counters at all":       nil,
 	}
 
 	for name, counters := range counterVariants {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			producer := &fakeProducer{signal: make(chan events.Envelope, 16)}
-			h := &Heartbeat{
+			h := &heartbeat.Heartbeat{
 				Producer:   producer,
 				Topic:      "account.service.heartbeat",
 				Identity:   testIdentity(),
@@ -286,7 +293,7 @@ func TestHeartbeatSendKeepsSequenceNumberNullBeforeFirstCandle(t *testing.T) {
 				Candles:    counters,
 			}
 
-			h.send(context.Background())
+			h.TestSend(context.Background())
 
 			event := producer.next(t)
 
@@ -312,17 +319,19 @@ func TestHeartbeatSendKeepsSequenceNumberNullBeforeFirstCandle(t *testing.T) {
 }
 
 func TestHeartbeatRunUsesConfiguredIntervalAndPublishesOncePerTick(t *testing.T) {
+	t.Parallel()
+
 	producer := &fakeProducer{signal: make(chan events.Envelope, 16)}
 	ticker := newManualTicker()
-	h := &Heartbeat{
+	h := &heartbeat.Heartbeat{
 		Producer:   producer,
 		Topic:      "account.service.heartbeat",
 		Identity:   testIdentity(),
 		InstanceID: "instance-1",
 		StartedAt:  time.Now().UTC(),
 		Interval:   3 * time.Second,
-		newTicker:  ticker.factory,
 	}
+	h.SetNewTicker(ticker.factory)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -357,12 +366,14 @@ func TestHeartbeatRunUsesConfiguredIntervalAndPublishesOncePerTick(t *testing.T)
 }
 
 func TestHeartbeatRunDefaultsIntervalToFiveSeconds(t *testing.T) {
+	t.Parallel()
+
 	ticker := newManualTicker()
-	h := &Heartbeat{
-		Producer:  &fakeProducer{signal: make(chan events.Envelope, 16)},
-		Identity:  testIdentity(),
-		newTicker: ticker.factory,
+	h := &heartbeat.Heartbeat{
+		Producer: &fakeProducer{signal: make(chan events.Envelope, 16)},
+		Identity: testIdentity(),
 	}
+	h.SetNewTicker(ticker.factory)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -381,16 +392,18 @@ func TestHeartbeatRunDefaultsIntervalToFiveSeconds(t *testing.T) {
 }
 
 func TestHeartbeatRunKeepsGoingAfterProduceFailure(t *testing.T) {
+	t.Parallel()
+
 	producer := &fakeProducer{signal: make(chan events.Envelope, 16), failFor: 1}
 	ticker := newManualTicker()
-	h := &Heartbeat{
+	h := &heartbeat.Heartbeat{
 		Producer:   producer,
 		Topic:      "account.service.heartbeat",
 		Identity:   testIdentity(),
 		InstanceID: "instance-1",
 		StartedAt:  time.Now().UTC(),
-		newTicker:  ticker.factory,
 	}
+	h.SetNewTicker(ticker.factory)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -409,7 +422,7 @@ func TestHeartbeatRunKeepsGoingAfterProduceFailure(t *testing.T) {
 	ticker.ticks <- time.Now()
 
 	second := producer.next(t)
-	if second.EventType != eventTypeHeartbeat {
+	if second.EventType != heartbeat.EventTypeHeartbeat {
 		t.Fatalf("expected the loop to publish again after a failure, got %q", second.EventType)
 	}
 
@@ -418,12 +431,14 @@ func TestHeartbeatRunKeepsGoingAfterProduceFailure(t *testing.T) {
 }
 
 func TestHeartbeatRunReturnsWhenContextIsCancelled(t *testing.T) {
+	t.Parallel()
+
 	ticker := newManualTicker()
-	h := &Heartbeat{
-		Producer:  &fakeProducer{signal: make(chan events.Envelope, 16)},
-		Identity:  testIdentity(),
-		newTicker: ticker.factory,
+	h := &heartbeat.Heartbeat{
+		Producer: &fakeProducer{signal: make(chan events.Envelope, 16)},
+		Identity: testIdentity(),
 	}
+	h.SetNewTicker(ticker.factory)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})

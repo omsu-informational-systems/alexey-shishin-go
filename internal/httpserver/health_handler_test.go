@@ -1,4 +1,4 @@
-package httpserver
+package httpserver_test
 
 import (
 	"context"
@@ -8,11 +8,14 @@ import (
 	"testing"
 
 	"github.com/omsu-informational-systems/alexey-shishin/internal/health"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/httpserver"
 )
 
 func TestHealthHandlerReturnsOKWithoutAuthorization(t *testing.T) {
+	t.Parallel()
+
 	registry := health.NewRegistry()
-	srv := New(":0", "vwap-reversion", "0.1.0", registry)
+	srv := httpserver.New(":0", "vwap-reversion", "0.1.0", registry)
 
 	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/health", http.NoBody)
 	rec := httptest.NewRecorder()
@@ -29,10 +32,10 @@ func TestHealthHandlerReturnsOKWithoutAuthorization(t *testing.T) {
 	}
 
 	var body struct {
-		Status     string                 `json:"status"`
-		Service    string                 `json:"service"`
-		Version    string                 `json:"version"`
-		Components map[string]interface{} `json:"components"`
+		Status     string         `json:"status"`
+		Service    string         `json:"service"`
+		Version    string         `json:"version"`
+		Components map[string]any `json:"components"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("failed to decode response body: %v", err)

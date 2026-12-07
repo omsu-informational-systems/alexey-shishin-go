@@ -1,4 +1,4 @@
-package postgres
+package postgres_test
 
 import (
 	"context"
@@ -8,13 +8,17 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/omsu-informational-systems/alexey-shishin/internal/postgres"
 )
 
-func testParams() Params {
-	return Params{Host: "db.internal", Port: 5432, Database: "vwap", User: "vwap_user", Password: "p@ss:w/rd#1", SSLMode: "disable"}
+func testParams() postgres.Params {
+	return postgres.Params{Host: "db.internal", Port: 5432, Database: "vwap", User: "vwap_user", Password: "p@ss:w/rd#1", SSLMode: "disable"}
 }
 
 func TestParamsDSNRoundTripsSpecialCharactersInPassword(t *testing.T) {
+	t.Parallel()
+
 	params := testParams()
 
 	config, err := pgx.ParseConfig(params.DSN())
@@ -29,6 +33,8 @@ func TestParamsDSNRoundTripsSpecialCharactersInPassword(t *testing.T) {
 }
 
 func TestParamsStringNeverContainsPassword(t *testing.T) {
+	t.Parallel()
+
 	params := testParams()
 
 	for _, rendered := range []string{params.String(), params.String(), params.String(), fmt.Sprintf("%+v", params), params.String()} {
@@ -43,6 +49,8 @@ func TestParamsStringNeverContainsPassword(t *testing.T) {
 }
 
 func TestParamsDSNOmitsSSLModeWhenEmpty(t *testing.T) {
+	t.Parallel()
+
 	params := testParams()
 	params.SSLMode = ""
 
@@ -52,10 +60,12 @@ func TestParamsDSNOmitsSSLModeWhenEmpty(t *testing.T) {
 }
 
 func TestOpenErrorDoesNotRevealPassword(t *testing.T) {
+	t.Parallel()
+
 	params := testParams()
 	params.SSLMode = "definitely-not-a-mode"
 
-	_, err := Open(context.Background(), params)
+	_, err := postgres.Open(context.Background(), params)
 	if err == nil {
 		t.Fatalf("expected an error for an invalid sslmode")
 	}
@@ -66,10 +76,12 @@ func TestOpenErrorDoesNotRevealPassword(t *testing.T) {
 }
 
 func TestRedactMasksPasswordInWrappedError(t *testing.T) {
+	t.Parallel()
+
 	params := testParams()
 	original := errors.New("dial failed for user vwap_user password " + params.Password)
 
-	redacted := params.redact(original)
+	redacted := postgres.RedactError(params, original)
 
 	if strings.Contains(redacted.Error(), params.Password) {
 		t.Fatalf("redacted error leaked the password: %q", redacted.Error())

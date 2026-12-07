@@ -9,6 +9,8 @@ import (
 )
 
 func TestHeartbeatPayloadRoundTrip(t *testing.T) {
+	t.Parallel()
+
 	seq := 7
 	original := heartbeatevents.HeartbeatPayload{
 		SecretKey:                   "secret",
@@ -55,6 +57,8 @@ func TestHeartbeatPayloadRoundTrip(t *testing.T) {
 }
 
 func TestHeartbeatPayloadSerializesMissingSequenceNumberAsNull(t *testing.T) {
+	t.Parallel()
+
 	raw, err := json.Marshal(heartbeatevents.HeartbeatPayload{Status: heartbeatevents.HeartbeatStatusUp})
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
@@ -76,6 +80,8 @@ func TestHeartbeatPayloadSerializesMissingSequenceNumberAsNull(t *testing.T) {
 }
 
 func TestHeartbeatPayloadSerializesIdentityKeys(t *testing.T) {
+	t.Parallel()
+
 	raw, err := json.Marshal(heartbeatevents.HeartbeatPayload{SecretKey: "s", AccountID: "a", GroupID: "g", StrategyID: "st", ServiceName: "svc"})
 	if err != nil {
 		t.Fatalf("marshal: %v", err)

@@ -1,13 +1,17 @@
-package broker
+package broker_test
 
 import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/omsu-informational-systems/alexey-shishin/internal/broker"
 )
 
 func TestNewDialerBuildsSCRAMSHA256Mechanism(t *testing.T) {
-	dialer, err := NewDialer(Credentials{Username: "student", Password: "pwd"})
+	t.Parallel()
+
+	dialer, err := broker.NewDialer(broker.Credentials{Username: "student", Password: "pwd"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -26,7 +30,9 @@ func TestNewDialerBuildsSCRAMSHA256Mechanism(t *testing.T) {
 }
 
 func TestNewTransportBuildsSCRAMSHA256Mechanism(t *testing.T) {
-	transport, err := NewTransport(Credentials{Username: "student", Password: "pwd"})
+	t.Parallel()
+
+	transport, err := broker.NewTransport(broker.Credentials{Username: "student", Password: "pwd"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -45,20 +51,22 @@ func TestNewTransportBuildsSCRAMSHA256Mechanism(t *testing.T) {
 }
 
 func TestCredentialErrorsNeverLeakUsernameOrPassword(t *testing.T) {
-	cases := map[string]Credentials{
+	t.Parallel()
+
+	cases := map[string]broker.Credentials{
 		"control char in password": {Username: "user-ABC", Password: "pass-XYZ\x07tail"},
 		"line break in password":   {Username: "user-ABC", Password: "pass-XYZ\r\ntail"},
 		"control char in username": {Username: "user-ABC\x07tail", Password: "pass-XYZ"},
 	}
 
-	builders := map[string]func(Credentials) error{
-		"dialer": func(c Credentials) error {
-			_, err := NewDialer(c)
+	builders := map[string]func(broker.Credentials) error{
+		"dialer": func(c broker.Credentials) error {
+			_, err := broker.NewDialer(c)
 
 			return err
 		},
-		"transport": func(c Credentials) error {
-			_, err := NewTransport(c)
+		"transport": func(c broker.Credentials) error {
+			_, err := broker.NewTransport(c)
 
 			return err
 		},
@@ -67,6 +75,8 @@ func TestCredentialErrorsNeverLeakUsernameOrPassword(t *testing.T) {
 	for caseName, creds := range cases {
 		for builderName, build := range builders {
 			t.Run(builderName+"/"+caseName, func(t *testing.T) {
+				t.Parallel()
+
 				err := build(creds)
 				if err == nil {
 					t.Fatalf("expected an error for credentials SASLprep rejects")
@@ -79,8 +89,8 @@ func TestCredentialErrorsNeverLeakUsernameOrPassword(t *testing.T) {
 					}
 				}
 
-				if !errors.Is(err, ErrInvalidCredentials) {
-					t.Fatalf("expected ErrInvalidCredentials, got %v", err)
+				if !errors.Is(err, broker.ErrInvalidCredentials) {
+					t.Fatalf("expected broker.ErrInvalidCredentials, got %v", err)
 				}
 
 				if errors.Unwrap(err) != nil {
@@ -92,9 +102,11 @@ func TestCredentialErrorsNeverLeakUsernameOrPassword(t *testing.T) {
 }
 
 func TestGroupIDAddsSuffixKeepingBaseUnique(t *testing.T) {
+	t.Parallel()
+
 	base := "student-vwap"
-	registration := GroupID(base, "registration")
-	candles := GroupID(base, "candles")
+	registration := broker.GroupID(base, "registration")
+	candles := broker.GroupID(base, "candles")
 
 	if registration == candles {
 		t.Fatalf("expected distinct group ids, got the same value %q", registration)

@@ -1,4 +1,4 @@
-package postgres
+package postgres_test
 
 import (
 	"bytes"
@@ -15,6 +15,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/omsu-informational-systems/alexey-shishin/internal/postgres"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/retry"
 )
 
@@ -56,16 +57,13 @@ func (s *recordedSleeps) sleep(_ context.Context, d time.Duration) error {
 	return s.err
 }
 
-func newWaiter(logs *bytes.Buffer, ping *scriptedPing, sleeps *recordedSleeps) readinessWaiter {
-	return readinessWaiter{
-		ping:   ping.ping,
-		sleep:  sleeps.sleep,
-		logger: slog.New(slog.NewTextHandler(logs, nil)),
-		target: "postgres://vwap_user@db:5432/vwap",
-	}
+func awaitWith(logs *bytes.Buffer, ping *scriptedPing, sleeps *recordedSleeps) postgres.ReadinessWaiterForTest {
+	return postgres.NewReadinessWaiterForTest(ping.ping, sleeps.sleep, slog.New(slog.NewTextHandler(logs, nil)), "postgres://vwap_user@db:5432/vwap")
 }
 
 func TestAwaitRetriesTransientFailuresUntilDatabaseIsReady(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]error{
 		"database system is starting up": &pgconn.PgError{Code: "57P03", Message: "the database system is starting up"},
 		"connection exception":           &pgconn.PgError{Code: "08006"},
@@ -81,12 +79,14 @@ func TestAwaitRetriesTransientFailuresUntilDatabaseIsReady(t *testing.T) {
 
 	for name, cause := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			var logs bytes.Buffer
 
 			ping := &scriptedPing{failures: failures, failWith: cause}
 			sleeps := &recordedSleeps{limit: 10}
 
-			err := newWaiter(&logs, ping, sleeps).await(context.Background())
+			err := awaitWith(&logs, ping, sleeps).Await(context.Background())
 			if err != nil {
 				t.Fatalf("expected the wait to succeed once the database answers, got %v", err)
 			}
@@ -100,7 +100,7 @@ func TestAwaitRetriesTransientFailuresUntilDatabaseIsReady(t *testing.T) {
 			}
 
 			for attempt, got := range sleeps.durations {
-				if want := retry.Backoff(attempt+1, awaitBackoffMin, awaitBackoffMax); got != want {
+				if want := retry.Backoff(attempt+1, postgres.AwaitBackoffFloor, postgres.AwaitBackoffCeiling); got != want {
 					t.Fatalf("attempt %d: expected backoff %v, got %v", attempt+1, want, got)
 				}
 			}
@@ -113,6 +113,8 @@ func TestAwaitRetriesTransientFailuresUntilDatabaseIsReady(t *testing.T) {
 }
 
 func TestAwaitReturnsPermanentFailureImmediatelyWithoutRetry(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]error{
 		"wrong password":        &pgconn.PgError{Code: "28P01", Message: `password authentication failed for user "vwap_user"`},
 		"invalid authorization": &pgconn.PgError{Code: "28000"},
@@ -121,12 +123,14 @@ func TestAwaitReturnsPermanentFailureImmediatelyWithoutRetry(t *testing.T) {
 	}
 	for name, cause := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			var logs bytes.Buffer
 
 			ping := &scriptedPing{failures: 1000, failWith: cause}
 			sleeps := &recordedSleeps{limit: 3}
 
-			err := newWaiter(&logs, ping, sleeps).await(context.Background())
+			err := awaitWith(&logs, ping, sleeps).Await(context.Background())
 
 			if !errors.Is(err, cause) {
 				t.Fatalf("expected the permanent cause to be returned, got %v", err)
@@ -148,6 +152,8 @@ func TestAwaitReturnsPermanentFailureImmediatelyWithoutRetry(t *testing.T) {
 }
 
 func TestAwaitReportsContextErrorWhenCancelledDuringPing(t *testing.T) {
+	t.Parallel()
+
 	ctx, cancel := context.WithCancel(context.Background())
 
 	var logs bytes.Buffer
@@ -155,7 +161,7 @@ func TestAwaitReportsContextErrorWhenCancelledDuringPing(t *testing.T) {
 	ping := &scriptedPing{failures: 1000, failWith: context.Canceled, onCall: cancel}
 	sleeps := &recordedSleeps{limit: 3}
 
-	err := newWaiter(&logs, ping, sleeps).await(ctx)
+	err := awaitWith(&logs, ping, sleeps).Await(ctx)
 
 	if !errors.Is(err, ctx.Err()) {
 		t.Fatalf("expected the bare context error, got %v", err)
@@ -167,12 +173,14 @@ func TestAwaitReportsContextErrorWhenCancelledDuringPing(t *testing.T) {
 }
 
 func TestAwaitStopsWhenContextIsCancelledDuringBackoff(t *testing.T) {
+	t.Parallel()
+
 	var logs bytes.Buffer
 
 	ping := &scriptedPing{failures: 1000, failWith: io.EOF}
 	sleeps := &recordedSleeps{limit: 3, err: context.Canceled}
 
-	err := newWaiter(&logs, ping, sleeps).await(context.Background())
+	err := awaitWith(&logs, ping, sleeps).Await(context.Background())
 
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected the cancelled wait to return the context error, got %v", err)

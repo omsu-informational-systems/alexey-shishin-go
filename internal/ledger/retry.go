@@ -12,8 +12,8 @@ import (
 )
 
 const (
-	retryBackoffMin = 200 * time.Millisecond
-	retryBackoffMax = 5 * time.Second
+	retryBackoffFloor   = 200 * time.Millisecond
+	retryBackoffCeiling = 5 * time.Second
 )
 
 type candleHandler interface {
@@ -60,7 +60,7 @@ func (h *RetryingHandler) HandleCandle(ctx context.Context, cc market.CandleClos
 			"error", err.Error(),
 		)
 
-		if sleepErr := h.sleepFor(ctx, retry.Backoff(attempt, retryBackoffMin, retryBackoffMax)); sleepErr != nil {
+		if sleepErr := h.sleepFor(ctx, retry.Backoff(attempt, retryBackoffFloor, retryBackoffCeiling)); sleepErr != nil {
 			return fmt.Errorf("ledger: retry aborted: %w", err)
 		}
 	}

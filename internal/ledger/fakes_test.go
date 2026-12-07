@@ -1,4 +1,4 @@
-package ledger
+package ledger_test
 
 import (
 	"bytes"
@@ -13,6 +13,7 @@ import (
 
 	"github.com/omsu-informational-systems/alexey-shishin/internal/account"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/account/accounttest"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/ledger"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/strategy"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/strategy/vwap"
@@ -31,11 +32,15 @@ type testState struct {
 
 func (s testState) StrategyName() string { return s.name }
 
+type candleHandler interface {
+	HandleCandle(ctx context.Context, cc market.CandleClosed) error
+}
+
 type fakeStore struct {
-	processed    map[string]Processed
-	states       map[market.SeriesKey]StateRecord
-	decisions    []DecisionRecord
-	observations []ObservationRecord
+	processed    map[string]ledger.Processed
+	states       map[market.SeriesKey]ledger.StateRecord
+	decisions    []ledger.DecisionRecord
+	observations []ledger.ObservationRecord
 	marked       []string
 
 	loadStateCalls int
@@ -51,21 +56,21 @@ type fakeStore struct {
 	loadStatesErr      error
 	lastSequenceErr    error
 
-	statesList        []StateRecord
+	statesList        []ledger.StateRecord
 	lastSequence      int64
 	lastSequenceFound bool
 }
 
 func newFakeStore() *fakeStore {
 	return &fakeStore{
-		processed: map[string]Processed{},
-		states:    map[market.SeriesKey]StateRecord{},
+		processed: map[string]ledger.Processed{},
+		states:    map[market.SeriesKey]ledger.StateRecord{},
 	}
 }
 
-func (s *fakeStore) FindCandle(_ context.Context, sourceEventID string) (Processed, bool, error) {
+func (s *fakeStore) FindCandle(_ context.Context, sourceEventID string) (ledger.Processed, bool, error) {
 	if s.findErr != nil {
-		return Processed{}, false, s.findErr
+		return ledger.Processed{}, false, s.findErr
 	}
 
 	processed, found := s.processed[sourceEventID]
@@ -73,9 +78,9 @@ func (s *fakeStore) FindCandle(_ context.Context, sourceEventID string) (Process
 	return processed, found, nil
 }
 
-func (s *fakeStore) SaveDecision(_ context.Context, record DecisionRecord) error {
+func (s *fakeStore) SaveDecision(_ context.Context, record ledger.DecisionRecord) error {
 	if _, found := s.processed[record.Candle.SourceEventID]; found {
-		return ErrAlreadyRecorded
+		return ledger.ErrAlreadyRecorded
 	}
 
 	if s.saveDecisionErr != nil {
@@ -86,18 +91,21 @@ func (s *fakeStore) SaveDecision(_ context.Context, record DecisionRecord) error
 	}
 
 	s.decisions = append(s.decisions, record)
-	s.processed[record.Candle.SourceEventID] = Processed{Disposition: DispositionDecided, Recommendation: record.Recommendation}
+	s.processed[record.Candle.SourceEventID] = ledger.Processed{
+		Disposition:    ledger.DispositionDecided,
+		Recommendation: record.Recommendation,
+	}
 	s.states[record.State.Key] = record.State
 
 	return nil
 }
 
-func (s *fakeStore) SaveObservation(ctx context.Context, record ObservationRecord) error {
+func (s *fakeStore) SaveObservation(ctx context.Context, record ledger.ObservationRecord) error {
 	s.observationCtx = ctx
 
 	s.observationCtxErr = ctx.Err()
 	if _, found := s.processed[record.Candle.SourceEventID]; found {
-		return ErrAlreadyRecorded
+		return ledger.ErrAlreadyRecorded
 	}
 
 	if s.saveObservationErr != nil {
@@ -108,7 +116,7 @@ func (s *fakeStore) SaveObservation(ctx context.Context, record ObservationRecor
 	}
 
 	s.observations = append(s.observations, record)
-	s.processed[record.Candle.SourceEventID] = Processed{Disposition: DispositionObserved}
+	s.processed[record.Candle.SourceEventID] = ledger.Processed{Disposition: ledger.DispositionObserved}
 	s.states[record.State.Key] = record.State
 
 	return nil
@@ -127,10 +135,10 @@ func (s *fakeStore) MarkPublished(_ context.Context, sourceEventID string) error
 	return nil
 }
 
-func (s *fakeStore) LoadState(_ context.Context, key market.SeriesKey) (StateRecord, bool, error) {
+func (s *fakeStore) LoadState(_ context.Context, key market.SeriesKey) (ledger.StateRecord, bool, error) {
 	s.loadStateCalls++
 	if s.loadStateErr != nil {
-		return StateRecord{}, false, s.loadStateErr
+		return ledger.StateRecord{}, false, s.loadStateErr
 	}
 
 	record, found := s.states[key]
@@ -138,7 +146,7 @@ func (s *fakeStore) LoadState(_ context.Context, key market.SeriesKey) (StateRec
 	return record, found, nil
 }
 
-func (s *fakeStore) LoadStates(context.Context) ([]StateRecord, error) {
+func (s *fakeStore) LoadStates(context.Context) ([]ledger.StateRecord, error) {
 	if s.loadStatesErr != nil {
 		return nil, s.loadStatesErr
 	}
@@ -146,12 +154,12 @@ func (s *fakeStore) LoadStates(context.Context) ([]StateRecord, error) {
 	return s.statesList, nil
 }
 
-func (s *fakeStore) LastProcessedSequenceNumber(context.Context) (int64, bool, error) {
+func (s *fakeStore) LastProcessedSequenceNumber(context.Context) (ledger.SequenceLookup, error) {
 	if s.lastSequenceErr != nil {
-		return 0, false, s.lastSequenceErr
+		return ledger.SequenceLookup{}, s.lastSequenceErr
 	}
 
-	return s.lastSequence, s.lastSequenceFound, nil
+	return ledger.SequenceLookup{Value: s.lastSequence, Found: s.lastSequenceFound}, nil
 }
 
 type recordingPublisher struct {
@@ -214,7 +222,7 @@ func (p *recordingPublisher) last(t *testing.T) publishedRecommendationFields {
 		DataQuality:       string(decision.DataQuality()),
 		Reason:            decision.Reason(),
 		ProcessingTimeMs:  rec.ProcessingTime().Milliseconds(),
-		Metadata:          metadataOrEmpty(decision.Metadata()),
+		Metadata:          ledger.MetadataOrEmpty(decision.Metadata()),
 	}
 
 	raw, err := json.Marshal(payload)
@@ -284,8 +292,8 @@ type pipeline struct {
 	reversion *vwap.Reversion
 	publisher *recordingPublisher
 	handler   *strategy.Handler
-	stale     *StaleRecorder
-	sync      *SeriesSync
+	stale     *ledger.StaleRecorder
+	sync      *ledger.SeriesSync
 	logs      *bytes.Buffer
 }
 
@@ -296,7 +304,7 @@ func newPipeline(t *testing.T) *pipeline {
 	reversion := newReversion(t)
 	logs := &bytes.Buffer{}
 	logger := slog.New(slog.NewTextHandler(logs, nil))
-	sync := NewSeriesSync(reversion, store, logger)
+	sync := ledger.NewSeriesSync(reversion, store, logger)
 	publisher := &recordingPublisher{identity: testIdentity()}
 	handler := &strategy.Handler{
 		Strategy:  reversion,
@@ -305,7 +313,7 @@ func newPipeline(t *testing.T) *pipeline {
 		Identity:  testIdentity(),
 		Topic:     "strategy.recommendation.created",
 		Logger:    logger,
-		Journal:   NewJournal(store, reversion, sync),
+		Journal:   ledger.NewJournal(store, reversion, sync),
 	}
 
 	return &pipeline{
@@ -313,7 +321,7 @@ func newPipeline(t *testing.T) *pipeline {
 		reversion: reversion,
 		publisher: publisher,
 		handler:   handler,
-		stale:     NewStaleRecorder(store, reversion, sync, logger),
+		stale:     ledger.NewStaleRecorder(store, reversion, sync, logger),
 		sync:      sync,
 		logs:      logs,
 	}

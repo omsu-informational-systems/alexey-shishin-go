@@ -1,4 +1,4 @@
-package postgres
+package postgres_test
 
 import (
 	"errors"
@@ -6,12 +6,15 @@ import (
 	"testing"
 
 	"github.com/omsu-informational-systems/alexey-shishin/internal/ledger"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/postgres"
 )
 
 func TestMigrateOnUnreachableServerReportsUnavailableWithoutPassword(t *testing.T) {
-	params := Params{Host: "127.0.0.1", Port: 1, Database: "vwap", User: "vwap_user", Password: "pg-secret-value", SSLMode: "disable"}
+	t.Parallel()
 
-	err := Migrate(params)
+	params := postgres.Params{Host: "127.0.0.1", Port: 1, Database: "vwap", User: "vwap_user", Password: "pg-secret-value", SSLMode: "disable"}
+
+	err := postgres.Migrate(params)
 
 	if !errors.Is(err, ledger.ErrUnavailable) {
 		t.Fatalf("expected ErrUnavailable for a refused connection, got %v", err)

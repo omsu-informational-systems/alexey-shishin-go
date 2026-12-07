@@ -1,247 +1,175 @@
-package strategy
+package strategy_test
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/strategy"
 )
 
-type fakeJournal struct {
-	log       *callLog
-	prior     Prior
-	priorErr  error
-	recordErr error
-	markErr   error
-
-	recorded     []Recommendation
-	markedIDs    []string
-	recordCtx    context.Context
-	recordCtxErr error
-	markCtx      context.Context
-	markCtxErr   error
-}
-
-func (j *fakeJournal) Prior(context.Context, market.CandleClosed) (Prior, error) {
-	j.log.add("Prior")
-
-	return j.prior, j.priorErr
-}
-
-func (j *fakeJournal) Record(ctx context.Context, _ market.CandleClosed, recommendation Recommendation) error {
-	j.log.add("Record")
-	j.recordCtx = ctx
-	j.recordCtxErr = ctx.Err()
-	j.recorded = append(j.recorded, recommendation)
-
-	return j.recordErr
-}
-
-func (j *fakeJournal) MarkPublished(ctx context.Context, sourceEventID string) error {
-	j.log.add("MarkPublished")
-	j.markCtx = ctx
-	j.markCtxErr = ctx.Err()
-	j.markedIDs = append(j.markedIDs, sourceEventID)
-
-	return j.markErr
-}
-
-type countingStrategy struct {
-	calls int
-}
-
-func (s *countingStrategy) Advance(market.Candle) Decision {
-	s.calls++
-
-	diagnostics, err := NewDiagnostics(map[string]any{"window": 3})
-	if err != nil {
-		panic(err)
-	}
-
-	d, err := NewHold(DataQualityOK, "r", "", diagnostics)
-	if err != nil {
-		panic(err)
-	}
-
-	return d
-}
-
-type journalFixture struct {
-	handler  *Handler
-	journal  *fakeJournal
-	pub      *fakePublisher
-	strategy *countingStrategy
-	log      *callLog
-	logs     *bytes.Buffer
-}
-
-func newJournalFixture() journalFixture {
-	log := &callLog{}
-	logs := &bytes.Buffer{}
-	journal := &fakeJournal{log: log}
-	pub := &fakePublisher{log: log}
-	strategy := &countingStrategy{}
-	handler := &Handler{
-		Strategy:  strategy,
-		Publisher: pub,
-		Clock:     fixedClock(time.Date(2026, 1, 1, 0, 0, 5, 0, time.UTC)),
-		Identity:  testIdentity(),
-		Topic:     "t",
-		Logger:    slog.New(slog.NewTextHandler(logs, nil)),
-		Journal:   journal,
-	}
-
-	return journalFixture{handler: handler, journal: journal, pub: pub, strategy: strategy, log: log, logs: logs}
-}
-
-func assertCalls(t *testing.T, log *callLog, want ...string) {
+func assertCalls(t *testing.T, log *strategy.CallLogForTest, want ...string) {
 	t.Helper()
 
-	if !reflect.DeepEqual(log.calls, want) {
-		t.Fatalf("expected call order %v, got %v", want, log.calls)
+	if !reflect.DeepEqual(log.Calls(), want) {
+		t.Fatalf("expected call order %v, got %v", want, log.Calls())
 	}
 }
 
 func TestHandlerWithJournalRecordsBeforeProduceAndMarksAfter(t *testing.T) {
-	cc := loadCandleFixture(t)
-	f := newJournalFixture()
+	t.Parallel()
 
-	if err := f.handler.HandleCandle(context.Background(), cc); err != nil {
+	cc := strategy.LoadCandleFixtureForTest(t)
+	f := strategy.NewJournalFixtureForTest()
+
+	if err := f.Handler.HandleCandle(context.Background(), cc); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	assertCalls(t, f.log, "Prior", "Record", "Publish", "MarkPublished")
+	assertCalls(t, f.Log, "Prior", "Record", "Publish", "MarkPublished")
 
-	if len(f.journal.markedIDs) != 1 || f.journal.markedIDs[0] != cc.EventID() {
-		t.Fatalf("expected MarkPublished for source event %q, got %v", cc.EventID(), f.journal.markedIDs)
+	if len(f.Journal.MarkedIDs) != 1 || f.Journal.MarkedIDs[0] != cc.EventID() {
+		t.Fatalf("expected MarkPublished for source event %q, got %v", cc.EventID(), f.Journal.MarkedIDs)
 	}
 
-	if f.handler.PublishedRecommendations() != 1 {
-		t.Fatalf("expected counter 1, got %d", f.handler.PublishedRecommendations())
+	if f.Handler.PublishedRecommendations() != 1 {
+		t.Fatalf("expected counter 1, got %d", f.Handler.PublishedRecommendations())
 	}
 }
 
 func TestHandlerWithJournalKeepsSecretKeyOutOfRecordedEnvelope(t *testing.T) {
-	cc := loadCandleFixture(t)
-	f := newJournalFixture()
+	t.Parallel()
 
-	if err := f.handler.HandleCandle(context.Background(), cc); err != nil {
+	cc := strategy.LoadCandleFixtureForTest(t)
+	f := strategy.NewJournalFixtureForTest()
+
+	if err := f.Handler.HandleCandle(context.Background(), cc); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	env, err := json.Marshal(envelopeOfRecommendationForTest("", f.journal.recorded[0]))
+	env, err := json.Marshal(strategy.EnvelopeOfRecommendationForTest("", f.Journal.Recorded[0]))
 	if err != nil {
 		t.Fatalf("marshal recorded recommendation: %v", err)
 	}
 
-	if strings.Contains(string(env), testIdentity().SecretKey()) {
+	if strings.Contains(string(env), strategy.TestIdentityForTest().SecretKey()) {
 		t.Fatalf("recorded recommendation leaked secretKey: %s", env)
 	}
 }
 
 func TestHandlerWithJournalDoesNotProduceWhenRecordFails(t *testing.T) {
-	cc := loadCandleFixture(t)
-	f := newJournalFixture()
-	failure := errors.New("disk full")
-	f.journal.recordErr = failure
+	t.Parallel()
 
-	err := f.handler.HandleCandle(context.Background(), cc)
+	cc := strategy.LoadCandleFixtureForTest(t)
+	f := strategy.NewJournalFixtureForTest()
+	failure := errors.New("disk full")
+	f.Journal.RecordErr = failure
+
+	err := f.Handler.HandleCandle(context.Background(), cc)
 
 	if !errors.Is(err, failure) {
 		t.Fatalf("expected the record error to propagate, got %v", err)
 	}
 
-	assertCalls(t, f.log, "Prior", "Record")
+	assertCalls(t, f.Log, "Prior", "Record")
 
-	if f.handler.PublishedRecommendations() != 0 {
-		t.Fatalf("expected counter 0, got %d", f.handler.PublishedRecommendations())
+	if f.Handler.PublishedRecommendations() != 0 {
+		t.Fatalf("expected counter 0, got %d", f.Handler.PublishedRecommendations())
 	}
 }
 
 func TestHandlerWithJournalSkipsProduceOnDuplicateRecord(t *testing.T) {
-	cc := loadCandleFixture(t)
-	f := newJournalFixture()
-	f.journal.recordErr = ErrAlreadyRecorded
+	t.Parallel()
 
-	if err := f.handler.HandleCandle(context.Background(), cc); err != nil {
+	cc := strategy.LoadCandleFixtureForTest(t)
+	f := strategy.NewJournalFixtureForTest()
+	f.Journal.RecordErr = strategy.ErrAlreadyRecorded
+
+	if err := f.Handler.HandleCandle(context.Background(), cc); err != nil {
 		t.Fatalf("expected nil for a duplicate record, got %v", err)
 	}
 
-	assertCalls(t, f.log, "Prior", "Record")
+	assertCalls(t, f.Log, "Prior", "Record")
 
-	if !strings.Contains(f.logs.String(), "candle already processed") {
-		t.Fatalf("expected already processed log, got %q", f.logs.String())
+	if !strings.Contains(f.Logs.String(), "candle already processed") {
+		t.Fatalf("expected already processed log, got %q", f.Logs.String())
 	}
 }
 
 func TestHandlerWithJournalDoesNotMarkWhenProduceFails(t *testing.T) {
-	cc := loadCandleFixture(t)
-	f := newJournalFixture()
-	failure := errors.New("broker down")
-	f.pub.err = failure
+	t.Parallel()
 
-	err := f.handler.HandleCandle(context.Background(), cc)
+	cc := strategy.LoadCandleFixtureForTest(t)
+	f := strategy.NewJournalFixtureForTest()
+	failure := errors.New("broker down")
+	f.Pub.Err = failure
+
+	err := f.Handler.HandleCandle(context.Background(), cc)
 
 	if !errors.Is(err, failure) {
 		t.Fatalf("expected the produce error to propagate, got %v", err)
 	}
 
-	assertCalls(t, f.log, "Prior", "Record", "Publish")
+	assertCalls(t, f.Log, "Prior", "Record", "Publish")
 
-	if f.handler.PublishedRecommendations() != 0 {
-		t.Fatalf("expected counter 0, got %d", f.handler.PublishedRecommendations())
+	if f.Handler.PublishedRecommendations() != 0 {
+		t.Fatalf("expected counter 0, got %d", f.Handler.PublishedRecommendations())
 	}
 }
 
 func TestHandlerWithJournalWarnsAndReturnsNilWhenMarkFails(t *testing.T) {
-	cc := loadCandleFixture(t)
-	f := newJournalFixture()
-	f.journal.markErr = errors.New("db gone")
+	t.Parallel()
 
-	if err := f.handler.HandleCandle(context.Background(), cc); err != nil {
+	cc := strategy.LoadCandleFixtureForTest(t)
+	f := strategy.NewJournalFixtureForTest()
+	f.Journal.MarkErr = errors.New("db gone")
+
+	if err := f.Handler.HandleCandle(context.Background(), cc); err != nil {
 		t.Fatalf("expected nil when only MarkPublished fails, got %v", err)
 	}
 
-	assertCalls(t, f.log, "Prior", "Record", "Publish", "MarkPublished")
+	assertCalls(t, f.Log, "Prior", "Record", "Publish", "MarkPublished")
 
-	if !strings.Contains(f.logs.String(), "level=WARN") || !strings.Contains(f.logs.String(), "publication mark failed") {
-		t.Fatalf("expected a warn about the failed mark, got %q", f.logs.String())
+	if !strings.Contains(f.Logs.String(), "level=WARN") || !strings.Contains(f.Logs.String(), "publication mark failed") {
+		t.Fatalf("expected a warn about the failed mark, got %q", f.Logs.String())
 	}
 
-	if f.handler.PublishedRecommendations() != 1 {
-		t.Fatalf("expected counter 1, got %d", f.handler.PublishedRecommendations())
+	if f.Handler.PublishedRecommendations() != 1 {
+		t.Fatalf("expected counter 1, got %d", f.Handler.PublishedRecommendations())
 	}
 }
 
 func TestHandlerWithJournalSkipsAlreadyProcessedCandle(t *testing.T) {
-	for name, status := range map[string]PriorStatus{"published": PriorPublished, "observed": PriorObserved} {
-		t.Run(name, func(t *testing.T) {
-			cc := loadCandleFixture(t)
-			f := newJournalFixture()
-			f.journal.prior = Prior{Status: status}
+	t.Parallel()
 
-			if err := f.handler.HandleCandle(context.Background(), cc); err != nil {
+	cases := map[string]strategy.PriorStatus{"published": strategy.PriorPublished, "observed": strategy.PriorObserved}
+	for name, status := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			cc := strategy.LoadCandleFixtureForTest(t)
+			f := strategy.NewJournalFixtureForTest()
+			f.Journal.PriorResult = strategy.Prior{Status: status}
+
+			if err := f.Handler.HandleCandle(context.Background(), cc); err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
 
-			assertCalls(t, f.log, "Prior")
+			assertCalls(t, f.Log, "Prior")
 
-			if f.strategy.calls != 0 {
-				t.Fatalf("expected no Decide for an already processed candle, got %d", f.strategy.calls)
+			if f.Strategy.Calls != 0 {
+				t.Fatalf("expected no Decide for an already processed candle, got %d", f.Strategy.Calls)
 			}
 
-			if f.handler.PublishedRecommendations() != 0 {
-				t.Fatalf("expected counter 0, got %d", f.handler.PublishedRecommendations())
+			if f.Handler.PublishedRecommendations() != 0 {
+				t.Fatalf("expected counter 0, got %d", f.Handler.PublishedRecommendations())
 			}
 
-			out := f.logs.String()
+			out := f.Logs.String()
 			for _, field := range []string{"candle already processed", "eventId", "runId", "ticker", "sequenceNumber"} {
 				if !strings.Contains(out, field) {
 					t.Fatalf("expected log to contain %q, got %q", field, out)
@@ -252,92 +180,100 @@ func TestHandlerWithJournalSkipsAlreadyProcessedCandle(t *testing.T) {
 }
 
 func TestHandlerWithJournalRepublishesPendingRecommendationUnchanged(t *testing.T) {
-	cc := loadCandleFixture(t)
+	t.Parallel()
 
-	first := newJournalFixture()
-	if err := first.handler.HandleCandle(context.Background(), cc); err != nil {
+	cc := strategy.LoadCandleFixtureForTest(t)
+
+	first := strategy.NewJournalFixtureForTest()
+	if err := first.Handler.HandleCandle(context.Background(), cc); err != nil {
 		t.Fatalf("unexpected error on first delivery: %v", err)
 	}
 
-	second := newJournalFixture()
-	second.handler.Clock = fixedClock(time.Date(2026, 1, 1, 0, 10, 0, 0, time.UTC))
-	second.journal.prior = Prior{Status: PriorPending, Recommendation: first.journal.recorded[0]}
+	second := strategy.NewJournalFixtureForTest()
+	second.Handler.Clock = strategy.FixedClockForTest(time.Date(2026, 1, 1, 0, 10, 0, 0, time.UTC))
+	second.Journal.PriorResult = strategy.Prior{Status: strategy.PriorPending, Recommendation: first.Journal.Recorded[0]}
 
-	if err := second.handler.HandleCandle(context.Background(), cc); err != nil {
+	if err := second.Handler.HandleCandle(context.Background(), cc); err != nil {
 		t.Fatalf("unexpected error on redelivery: %v", err)
 	}
 
-	assertCalls(t, second.log, "Prior", "Publish", "MarkPublished")
+	assertCalls(t, second.Log, "Prior", "Publish", "MarkPublished")
 
-	if second.strategy.calls != 0 {
-		t.Fatalf("expected no Decide for a pending recommendation, got %d", second.strategy.calls)
+	if second.Strategy.Calls != 0 {
+		t.Fatalf("expected no Decide for a pending recommendation, got %d", second.Strategy.Calls)
 	}
 
-	if !reflect.DeepEqual(first.pub.lastRecommendation, second.pub.lastRecommendation) {
-		t.Fatalf("expected the identical recommendation on republish\nwant: %+v\ngot:  %+v", first.pub.lastRecommendation, second.pub.lastRecommendation)
+	if !reflect.DeepEqual(first.Pub.LastRecommendation, second.Pub.LastRecommendation) {
+		t.Fatalf("expected the identical recommendation on republish\nwant: %+v\ngot:  %+v", first.Pub.LastRecommendation, second.Pub.LastRecommendation)
 	}
 
-	if second.pub.lastKey != cc.EventID() {
-		t.Fatalf("expected key %q, got %q", cc.EventID(), second.pub.lastKey)
+	if second.Pub.LastKey != cc.EventID() {
+		t.Fatalf("expected key %q, got %q", cc.EventID(), second.Pub.LastKey)
 	}
 
-	if second.handler.PublishedRecommendations() != 1 {
-		t.Fatalf("expected counter 1 after republish, got %d", second.handler.PublishedRecommendations())
+	if second.Handler.PublishedRecommendations() != 1 {
+		t.Fatalf("expected counter 1 after republish, got %d", second.Handler.PublishedRecommendations())
 	}
 }
 
 func TestHandlerWithJournalPendingRepublishFailureKeepsCounterAndSkipsMark(t *testing.T) {
-	cc := loadCandleFixture(t)
+	t.Parallel()
 
-	first := newJournalFixture()
-	if err := first.handler.HandleCandle(context.Background(), cc); err != nil {
+	cc := strategy.LoadCandleFixtureForTest(t)
+
+	first := strategy.NewJournalFixtureForTest()
+	if err := first.Handler.HandleCandle(context.Background(), cc); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	second := newJournalFixture()
+	second := strategy.NewJournalFixtureForTest()
 	failure := errors.New("broker down")
-	second.pub.err = failure
-	second.journal.prior = Prior{Status: PriorPending, Recommendation: first.journal.recorded[0]}
+	second.Pub.Err = failure
+	second.Journal.PriorResult = strategy.Prior{Status: strategy.PriorPending, Recommendation: first.Journal.Recorded[0]}
 
-	err := second.handler.HandleCandle(context.Background(), cc)
+	err := second.Handler.HandleCandle(context.Background(), cc)
 
 	if !errors.Is(err, failure) {
 		t.Fatalf("expected the produce error, got %v", err)
 	}
 
-	assertCalls(t, second.log, "Prior", "Publish")
+	assertCalls(t, second.Log, "Prior", "Publish")
 
-	if second.handler.PublishedRecommendations() != 0 {
-		t.Fatalf("expected counter 0, got %d", second.handler.PublishedRecommendations())
+	if second.Handler.PublishedRecommendations() != 0 {
+		t.Fatalf("expected counter 0, got %d", second.Handler.PublishedRecommendations())
 	}
 }
 
 func TestHandlerWithJournalPropagatesPriorError(t *testing.T) {
-	cc := loadCandleFixture(t)
-	f := newJournalFixture()
-	failure := errors.New("lookup failed")
-	f.journal.priorErr = failure
+	t.Parallel()
 
-	err := f.handler.HandleCandle(context.Background(), cc)
+	cc := strategy.LoadCandleFixtureForTest(t)
+	f := strategy.NewJournalFixtureForTest()
+	failure := errors.New("lookup failed")
+	f.Journal.PriorErr = failure
+
+	err := f.Handler.HandleCandle(context.Background(), cc)
 
 	if !errors.Is(err, failure) {
 		t.Fatalf("expected the prior error to propagate, got %v", err)
 	}
 
-	assertCalls(t, f.log, "Prior")
+	assertCalls(t, f.Log, "Prior")
 
-	if f.strategy.calls != 0 {
-		t.Fatalf("expected no Decide when Prior fails, got %d", f.strategy.calls)
+	if f.Strategy.Calls != 0 {
+		t.Fatalf("expected no Decide when Prior fails, got %d", f.Strategy.Calls)
 	}
 }
 
 func TestHandlerWithJournalRunsPersistSegmentOutsideParentCancellation(t *testing.T) {
-	cc := loadCandleFixture(t)
-	f := newJournalFixture()
+	t.Parallel()
+
+	cc := strategy.LoadCandleFixtureForTest(t)
+	f := strategy.NewJournalFixtureForTest()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	if err := f.handler.HandleCandle(ctx, cc); err != nil {
+	if err := f.Handler.HandleCandle(ctx, cc); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
@@ -345,9 +281,9 @@ func TestHandlerWithJournalRunsPersistSegmentOutsideParentCancellation(t *testin
 		ctx    context.Context
 		ctxErr error
 	}{
-		"Record":        {f.journal.recordCtx, f.journal.recordCtxErr},
-		"Publish":       {f.pub.lastCtx, f.pub.ctxErr},
-		"MarkPublished": {f.journal.markCtx, f.journal.markCtxErr},
+		"Record":        {f.Journal.RecordCtx, f.Journal.RecordCtxErr},
+		"Publish":       {f.Pub.LastCtx, f.Pub.CtxErr},
+		"MarkPublished": {f.Journal.MarkCtx, f.Journal.MarkCtxErr},
 	}
 	for name, segment := range segments {
 		if segment.ctxErr != nil {
@@ -361,39 +297,47 @@ func TestHandlerWithJournalRunsPersistSegmentOutsideParentCancellation(t *testin
 }
 
 func TestHandlerWithJournalNeverLogsSecretKey(t *testing.T) {
-	cc := loadCandleFixture(t)
-	f := newJournalFixture()
-	f.journal.markErr = errors.New("db gone")
+	t.Parallel()
 
-	if err := f.handler.HandleCandle(context.Background(), cc); err != nil {
+	cc := strategy.LoadCandleFixtureForTest(t)
+	f := strategy.NewJournalFixtureForTest()
+	f.Journal.MarkErr = errors.New("db gone")
+
+	if err := f.Handler.HandleCandle(context.Background(), cc); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if strings.Contains(f.logs.String(), testIdentity().SecretKey()) {
-		t.Fatalf("log output leaked secretKey: %s", f.logs.String())
+	if strings.Contains(f.Logs.String(), strategy.TestIdentityForTest().SecretKey()) {
+		t.Fatalf("log output leaked secretKey: %s", f.Logs.String())
 	}
 }
 
+type parentContextMarkerKey struct{}
+
 func TestHandlerWithoutJournalKeepsParentContextForProduce(t *testing.T) {
-	cc := loadCandleFixture(t)
-	pub := &fakePublisher{}
-	h := &Handler{Strategy: HoldStrategy{}, Publisher: pub, Identity: testIdentity(), Topic: "t"}
-	ctx := context.WithValue(context.Background(), struct{}{}, "marker")
+	t.Parallel()
+
+	cc := strategy.LoadCandleFixtureForTest(t)
+	pub := &strategy.FakePublisherForTest{}
+	h := &strategy.Handler{Strategy: strategy.HoldStrategy{}, Publisher: pub, Identity: strategy.TestIdentityForTest(), Topic: "t"}
+	ctx := context.WithValue(context.Background(), parentContextMarkerKey{}, "marker")
 
 	if err := h.HandleCandle(ctx, cc); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if pub.lastCtx != ctx {
+	if pub.LastCtx != ctx {
 		t.Fatalf("expected the parent context to reach Produce unchanged when Journal is nil")
 	}
 }
 
 func TestHandlerWithoutJournalOnlyProduces(t *testing.T) {
-	cc := loadCandleFixture(t)
-	log := &callLog{}
-	pub := &fakePublisher{log: log}
-	h := &Handler{Strategy: HoldStrategy{}, Publisher: pub, Identity: testIdentity(), Topic: "t"}
+	t.Parallel()
+
+	cc := strategy.LoadCandleFixtureForTest(t)
+	log := &strategy.CallLogForTest{}
+	pub := &strategy.FakePublisherForTest{Log: log}
+	h := &strategy.Handler{Strategy: strategy.HoldStrategy{}, Publisher: pub, Identity: strategy.TestIdentityForTest(), Topic: "t"}
 
 	if err := h.HandleCandle(context.Background(), cc); err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -407,28 +351,30 @@ func TestHandlerWithoutJournalOnlyProduces(t *testing.T) {
 }
 
 func TestNoJournalReportsNothingPriorAndAcceptsEveryWrite(t *testing.T) {
-	cc := loadCandleFixture(t)
+	t.Parallel()
 
-	var journal journalProtocol = noJournal{}
+	cc := strategy.LoadCandleFixtureForTest(t)
 
-	prior, err := journal.Prior(context.Background(), cc)
-	if err != nil || prior.Status != PriorNone {
+	prior, err := strategy.NoJournalPriorForTest(context.Background(), cc)
+	if err != nil || prior.Status != strategy.PriorNone {
 		t.Fatalf("expected PriorNone without error, got %+v, %v", prior, err)
 	}
 
-	if err := journal.Record(context.Background(), cc, Recommendation{}); err != nil {
+	if err := strategy.NoJournalRecordForTest(context.Background(), cc, strategy.Recommendation{}); err != nil {
 		t.Fatalf("expected Record to accept, got %v", err)
 	}
 
-	if err := journal.MarkPublished(context.Background(), cc.EventID()); err != nil {
+	if err := strategy.NoJournalMarkPublishedForTest(context.Background(), cc.EventID()); err != nil {
 		t.Fatalf("expected MarkPublished to accept, got %v", err)
 	}
 }
 
 func TestNoJournalSegmentContextFollowsParent(t *testing.T) {
+	t.Parallel()
+
 	parent, cancelParent := context.WithCancel(context.Background())
 
-	segment, cancel := noJournal{}.segmentContext(parent)
+	segment, cancel := strategy.NoJournalSegmentContextForTest(parent)
 	defer cancel()
 
 	cancelParent()
@@ -443,10 +389,12 @@ func TestNoJournalSegmentContextFollowsParent(t *testing.T) {
 }
 
 func TestDurableJournalSegmentContextSurvivesParentCancellationWithTimeout(t *testing.T) {
+	t.Parallel()
+
 	parent, cancelParent := context.WithCancel(context.Background())
 	cancelParent()
 
-	segment, cancel := durableJournal{}.segmentContext(parent)
+	segment, cancel := strategy.DurableJournalSegmentContextForTest(parent)
 	defer cancel()
 
 	if segment.Err() != nil {

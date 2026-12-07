@@ -1,4 +1,4 @@
-package broker
+package broker_test
 
 import (
 	"bytes"
@@ -11,6 +11,7 @@ import (
 
 	kafka "github.com/segmentio/kafka-go"
 
+	"github.com/omsu-informational-systems/alexey-shishin/internal/broker"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/events/eventstest"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/events/heartbeatevents"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/events/registrationevents"
@@ -23,7 +24,7 @@ type fakeWriter struct {
 	lastMsgs  []kafka.Message
 }
 
-func (f *fakeWriter) WriteMessages(ctx context.Context, msgs ...kafka.Message) error {
+func (f *fakeWriter) WriteMessages(_ context.Context, msgs ...kafka.Message) error {
 	f.calls++
 
 	f.lastMsgs = msgs
@@ -41,9 +42,11 @@ func (f *fakeWriter) Close() error {
 }
 
 func TestProduceSucceedsAfterTransientRetries(t *testing.T) {
+	t.Parallel()
+
 	w := &fakeWriter{failTimes: 2}
-	liveness := NewLivenessChecker("kafka-producer")
-	p := newKafkaProducer(w, nil, liveness, 5, time.Millisecond, 5*time.Millisecond)
+	liveness := broker.NewLivenessChecker("kafka-producer")
+	p := broker.NewTestProducer(w, nil, liveness, 5, time.Millisecond, 5*time.Millisecond)
 
 	event := eventstest.NewEnvelope("account.service.heartbeat", "corr-1", "vwap-reversion", nil, heartbeatevents.HeartbeatPayload{})
 
@@ -55,16 +58,18 @@ func TestProduceSucceedsAfterTransientRetries(t *testing.T) {
 		t.Fatalf("expected 3 attempts (2 failures + 1 success), got %d", w.calls)
 	}
 
-	status, _ := liveness.Check(context.Background())
+	status := liveness.Check(context.Background()).Status
 	if status != "UP" {
 		t.Fatalf("expected liveness UP after success, got %s", status)
 	}
 }
 
 func TestProduceGivesUpAfterMaxAttemptsAndRecordsDown(t *testing.T) {
+	t.Parallel()
+
 	w := &fakeWriter{failTimes: 100}
-	liveness := NewLivenessChecker("kafka-producer")
-	p := newKafkaProducer(w, nil, liveness, 3, time.Millisecond, time.Millisecond)
+	liveness := broker.NewLivenessChecker("kafka-producer")
+	p := broker.NewTestProducer(w, nil, liveness, 3, time.Millisecond, time.Millisecond)
 
 	event := eventstest.NewEnvelope("account.service.heartbeat", "corr-1", "vwap-reversion", nil, heartbeatevents.HeartbeatPayload{})
 
@@ -77,7 +82,9 @@ func TestProduceGivesUpAfterMaxAttemptsAndRecordsDown(t *testing.T) {
 		t.Fatalf("expected exactly 3 attempts, got %d", w.calls)
 	}
 
-	status, details := liveness.Check(context.Background())
+	checked := liveness.Check(context.Background())
+
+	status, details := checked.Status, checked.Details
 	if status != "DOWN" {
 		t.Fatalf("expected liveness DOWN after exhausted retries, got %s", status)
 	}
@@ -88,12 +95,14 @@ func TestProduceGivesUpAfterMaxAttemptsAndRecordsDown(t *testing.T) {
 }
 
 func TestProduceNeverLogsSecretPayload(t *testing.T) {
+	t.Parallel()
+
 	var logBuf bytes.Buffer
 
 	logger := slog.New(slog.NewJSONHandler(&logBuf, nil))
 
 	w := &fakeWriter{failTimes: 2}
-	p := newKafkaProducer(w, logger, nil, 5, time.Millisecond, time.Millisecond)
+	p := broker.NewTestProducer(w, logger, nil, 5, time.Millisecond, time.Millisecond)
 
 	const secret = "top-secret-kafka-password"
 
@@ -122,16 +131,18 @@ func TestProduceNeverLogsSecretPayload(t *testing.T) {
 }
 
 func TestNewKafkaProducerFlushesEachMessageWithoutDefaultBatchDelay(t *testing.T) {
-	p := NewKafkaProducer(ProducerParams{
+	t.Parallel()
+
+	p := broker.NewKafkaProducer(broker.ProducerParams{
 		Brokers:      []string{"broker:9092"},
 		BatchTimeout: 15 * time.Millisecond,
 	})
 
 	t.Cleanup(func() { _ = p.Close() })
 
-	writer, ok := p.writer.(*kafka.Writer)
+	writer, ok := p.TestWriter().(*kafka.Writer)
 	if !ok {
-		t.Fatalf("expected underlying *kafka.Writer, got %T", p.writer)
+		t.Fatalf("expected underlying *kafka.Writer, got %T", p.TestWriter())
 	}
 
 	if writer.BatchSize != 1 {
@@ -144,13 +155,15 @@ func TestNewKafkaProducerFlushesEachMessageWithoutDefaultBatchDelay(t *testing.T
 }
 
 func TestNewKafkaProducerUsesSubSecondBatchTimeoutByDefault(t *testing.T) {
-	p := NewKafkaProducer(ProducerParams{Brokers: []string{"broker:9092"}})
+	t.Parallel()
+
+	p := broker.NewKafkaProducer(broker.ProducerParams{Brokers: []string{"broker:9092"}})
 
 	t.Cleanup(func() { _ = p.Close() })
 
-	writer, ok := p.writer.(*kafka.Writer)
+	writer, ok := p.TestWriter().(*kafka.Writer)
 	if !ok {
-		t.Fatalf("expected underlying *kafka.Writer, got %T", p.writer)
+		t.Fatalf("expected underlying *kafka.Writer, got %T", p.TestWriter())
 	}
 
 	if writer.BatchTimeout >= time.Second {
@@ -159,8 +172,10 @@ func TestNewKafkaProducerUsesSubSecondBatchTimeoutByDefault(t *testing.T) {
 }
 
 func TestProducerCloseClosesUnderlyingWriter(t *testing.T) {
+	t.Parallel()
+
 	w := &fakeWriter{}
-	p := newKafkaProducer(w, nil, nil, 5, time.Millisecond, time.Millisecond)
+	p := broker.NewTestProducer(w, nil, nil, 5, time.Millisecond, time.Millisecond)
 
 	if err := p.Close(); err != nil {
 		t.Fatalf("unexpected error: %v", err)

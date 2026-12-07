@@ -1,4 +1,4 @@
-package candles
+package candles_test
 
 import (
 	"bytes"
@@ -6,12 +6,16 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+
+	"github.com/omsu-informational-systems/alexey-shishin/internal/candles"
 )
 
 func TestLogHandlerLogsOnlyTechnicalFieldsNeverFullPayload(t *testing.T) {
+	t.Parallel()
+
 	var logBuf bytes.Buffer
 
-	handler := LogHandler{Logger: slog.New(slog.NewJSONHandler(&logBuf, nil))}
+	handler := candles.LogHandler{Logger: slog.New(slog.NewJSONHandler(&logBuf, nil))}
 
 	cc := decodeCandleClosed(t, candleMessage(t, "run-1", "SBER", 42))
 	if err := handler.HandleCandle(context.Background(), cc); err != nil {

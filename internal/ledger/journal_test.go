@@ -1,4 +1,4 @@
-package ledger
+package ledger_test
 
 import (
 	"context"
@@ -6,10 +6,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/omsu-informational-systems/alexey-shishin/internal/ledger"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/strategy"
 )
 
 func TestJournalRecordsDecisionStateAndRecommendationTogether(t *testing.T) {
+	t.Parallel()
+
 	p := newPipeline(t)
 
 	if err := p.decide(t, 1, 100); err != nil {
@@ -21,7 +24,7 @@ func TestJournalRecordsDecisionStateAndRecommendationTogether(t *testing.T) {
 	}
 
 	saved := p.store.decisions[0]
-	if saved.Candle.SourceEventID != "candle-1" || saved.Candle.Disposition != DispositionDecided {
+	if saved.Candle.SourceEventID != "candle-1" || saved.Candle.Disposition != ledger.DispositionDecided {
 		t.Fatalf("unexpected candle record %+v", saved.Candle)
 	}
 
@@ -39,6 +42,8 @@ func TestJournalRecordsDecisionStateAndRecommendationTogether(t *testing.T) {
 }
 
 func TestJournalStoresEnvelopeWithoutSecretKeyAndCausationLink(t *testing.T) {
+	t.Parallel()
+
 	p := newPipeline(t)
 
 	if err := p.decide(t, 1, 100); err != nil {
@@ -56,6 +61,8 @@ func TestJournalStoresEnvelopeWithoutSecretKeyAndCausationLink(t *testing.T) {
 }
 
 func TestJournalSkipsPublishedCandleWithoutDecideOrProduce(t *testing.T) {
+	t.Parallel()
+
 	p := newPipeline(t)
 	if err := p.decide(t, 1, 100); err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -82,6 +89,8 @@ func TestJournalSkipsPublishedCandleWithoutDecideOrProduce(t *testing.T) {
 }
 
 func TestJournalRepublishesPendingRecommendationWithSameIdentifiers(t *testing.T) {
+	t.Parallel()
+
 	p := newPipeline(t)
 
 	p.publisher.err = errBoom
@@ -128,6 +137,8 @@ func TestJournalRepublishesPendingRecommendationWithSameIdentifiers(t *testing.T
 }
 
 func TestJournalSkipsObservedCandleOnFreshRedelivery(t *testing.T) {
+	t.Parallel()
+
 	p := newPipeline(t)
 	if err := p.observe(t, 1, 100); err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -143,12 +154,14 @@ func TestJournalSkipsObservedCandleOnFreshRedelivery(t *testing.T) {
 }
 
 func TestJournalPriorMapsStoredRows(t *testing.T) {
+	t.Parallel()
+
 	p := newPipeline(t)
 	if err := p.decide(t, 1, 100); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	journal := NewJournal(p.store, p.reversion, p.sync)
+	journal := ledger.NewJournal(p.store, p.reversion, p.sync)
 	cc := candleOf(1, 100)
 
 	prior, err := journal.Prior(context.Background(), cc)
@@ -156,14 +169,17 @@ func TestJournalPriorMapsStoredRows(t *testing.T) {
 		t.Fatalf("expected published, got %+v / %v", prior, err)
 	}
 
-	p.store.processed["candle-1"] = Processed{Disposition: DispositionDecided, Recommendation: p.store.decisions[0].Recommendation}
+	p.store.processed["candle-1"] = ledger.Processed{
+		Disposition:    ledger.DispositionDecided,
+		Recommendation: p.store.decisions[0].Recommendation,
+	}
 
 	prior, err = journal.Prior(context.Background(), cc)
 	if err != nil || prior.Status != strategy.PriorPending || prior.Recommendation.EventID() == "" {
 		t.Fatalf("expected pending with the stored envelope, got %+v / %v", prior, err)
 	}
 
-	p.store.processed["candle-1"] = Processed{Disposition: DispositionObserved}
+	p.store.processed["candle-1"] = ledger.Processed{Disposition: ledger.DispositionObserved}
 
 	prior, err = journal.Prior(context.Background(), cc)
 	if err != nil || prior.Status != strategy.PriorObserved {
@@ -179,21 +195,25 @@ func TestJournalPriorMapsStoredRows(t *testing.T) {
 }
 
 func TestJournalPriorRejectsDecidedRowWithoutEnvelope(t *testing.T) {
+	t.Parallel()
+
 	p := newPipeline(t)
-	p.store.processed["candle-1"] = Processed{Disposition: DispositionDecided}
+	p.store.processed["candle-1"] = ledger.Processed{Disposition: ledger.DispositionDecided}
 	cc := candleOf(1, 100)
 
-	if _, err := NewJournal(p.store, p.reversion, p.sync).Prior(context.Background(), cc); err == nil {
+	if _, err := ledger.NewJournal(p.store, p.reversion, p.sync).Prior(context.Background(), cc); err == nil {
 		t.Fatalf("expected an error for an inconsistent row")
 	}
 }
 
 func TestJournalPriorPropagatesStoreError(t *testing.T) {
+	t.Parallel()
+
 	p := newPipeline(t)
 	p.store.findErr = errBoom
 	cc := candleOf(1, 100)
 
-	_, err := NewJournal(p.store, p.reversion, p.sync).Prior(context.Background(), cc)
+	_, err := ledger.NewJournal(p.store, p.reversion, p.sync).Prior(context.Background(), cc)
 
 	if !errors.Is(err, errBoom) {
 		t.Fatalf("expected store error, got %v", err)
@@ -201,8 +221,10 @@ func TestJournalPriorPropagatesStoreError(t *testing.T) {
 }
 
 func TestJournalDuplicateRecordReturnsNilWithoutProduce(t *testing.T) {
+	t.Parallel()
+
 	p := newPipeline(t)
-	p.store.saveDecisionErr = ErrAlreadyRecorded
+	p.store.saveDecisionErr = ledger.ErrAlreadyRecorded
 
 	if err := p.decide(t, 1, 100); err != nil {
 		t.Fatalf("expected nil for a duplicate, got %v", err)
@@ -214,6 +236,8 @@ func TestJournalDuplicateRecordReturnsNilWithoutProduce(t *testing.T) {
 }
 
 func TestJournalRecordFailureReturnsErrorAndSkipsProduce(t *testing.T) {
+	t.Parallel()
+
 	p := newPipeline(t)
 	p.store.saveDecisionErr = errBoom
 
@@ -229,6 +253,8 @@ func TestJournalRecordFailureReturnsErrorAndSkipsProduce(t *testing.T) {
 }
 
 func TestJournalMarkFailureOnlyWarns(t *testing.T) {
+	t.Parallel()
+
 	p := newPipeline(t)
 	p.store.markErr = errBoom
 

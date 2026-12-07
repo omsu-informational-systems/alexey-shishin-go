@@ -55,10 +55,13 @@ func NewKafkaProducer(params ProducerParams) *KafkaProducer {
 		ErrorLogger:            errorLogger(params.Logger, params.Liveness, "producer", ""),
 	}
 
-	return newKafkaProducer(writer, params.Logger, params.Liveness, params.MaxAttempts, params.BackoffMin, params.BackoffMax)
+	return newProducer(writer, params.Logger, params.Liveness, params.MaxAttempts, params.BackoffMin, params.BackoffMax)
 }
 
-func newKafkaProducer(writer messageWriter, logger *slog.Logger, liveness livenessRecorder, maxAttempts int, backoffMin, backoffMax time.Duration) *KafkaProducer {
+func newProducer(
+	writer messageWriter, logger *slog.Logger, liveness livenessRecorder,
+	maxAttempts int, backoffMin, backoffMax time.Duration,
+) *KafkaProducer {
 	if maxAttempts <= 0 {
 		maxAttempts = defaultMaxAttempts
 	}

@@ -1,24 +1,74 @@
 package ledger
 
-import "github.com/omsu-informational-systems/alexey-shishin/internal/strategy"
+import (
+	"context"
+	"log/slog"
+	"time"
+
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/strategy"
+)
 
 func PriorOf(processed Processed) (strategy.Prior, error) {
-	return priorOf(processed)
+	return decodePrior(processed)
+}
+
+func MetadataOrEmpty(metadata map[string]any) map[string]any {
+	return nonEmptyMetadata(metadata)
+}
+
+type testRestoreStore struct {
+	states       []StateRecord
+	lastSequence int64
+	found        bool
+}
+
+func (s testRestoreStore) LoadStates(context.Context) ([]StateRecord, error) {
+	return s.states, nil
+}
+
+func (s testRestoreStore) LastProcessedSequenceNumber(context.Context) (SequenceLookup, error) {
+	return SequenceLookup{Value: s.lastSequence, Found: s.found}, nil
 }
 
 func NewRestoreTestStore(states []StateRecord, lastSeq int64, found bool) restoreStore {
-	store := newFakeStore()
-	store.statesList = states
-	store.lastSequence = lastSeq
-	store.lastSequenceFound = found
-
-	return store
+	return testRestoreStore{states: states, lastSequence: lastSeq, found: found}
 }
 
-func NewRestoreTestSequenceRestorer() *fakeSequenceRestorer {
-	return &fakeSequenceRestorer{}
+type testSequenceRestorer struct {
+	calls []int64
 }
 
-func RestoreTestSequenceRestorerCalls(restorer *fakeSequenceRestorer) []int64 {
+func (f *testSequenceRestorer) RestoreLastProcessedSequenceNumber(seq int64) {
+	f.calls = append(f.calls, seq)
+}
+
+func NewRestoreTestSequenceRestorer() *testSequenceRestorer {
+	return &testSequenceRestorer{}
+}
+
+func RestoreTestSequenceRestorerCalls(restorer *testSequenceRestorer) []int64 {
 	return restorer.calls
+}
+
+func (s *SeriesSync) IsDirtyForTest(key market.SeriesKey) bool {
+	return s.isDirty(key)
+}
+
+func (s *SeriesSync) MarkDirtyForTest(key market.SeriesKey) {
+	s.markDirty(key)
+}
+
+func (s *SeriesSync) EnsureForTest(ctx context.Context, key market.SeriesKey) error {
+	return s.ensure(ctx, key)
+}
+
+func NewRetryingHandlerForTest(
+	next interface {
+		HandleCandle(ctx context.Context, cc market.CandleClosed) error
+	},
+	logger *slog.Logger,
+	sleep func(ctx context.Context, d time.Duration) error,
+) *RetryingHandler {
+	return &RetryingHandler{Next: next, Logger: logger, sleep: sleep}
 }

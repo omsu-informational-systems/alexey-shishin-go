@@ -1,17 +1,23 @@
-package postgres
+package postgres_test
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/omsu-informational-systems/alexey-shishin/internal/postgres"
+)
 
 func TestMigrationConnConfigBoundsEveryConnectionAttempt(t *testing.T) {
-	params := Params{Host: "db.internal", Port: 5432, Database: "vwap", User: "vwap_user", Password: "pg-secret-value", SSLMode: "disable"}
+	t.Parallel()
 
-	config, err := migrationConnConfig(params)
+	params := postgres.Params{Host: "db.internal", Port: 5432, Database: "vwap", User: "vwap_user", Password: "pg-secret-value", SSLMode: "disable"}
+
+	config, err := postgres.MigrationConnConfig(params)
 	if err != nil {
 		t.Fatalf("migration conn config: %v", err)
 	}
 
-	if config.ConnectTimeout != connectTimeout {
-		t.Fatalf("expected connect timeout %v, got %v", connectTimeout, config.ConnectTimeout)
+	if config.ConnectTimeout != postgres.ConnectTimeout {
+		t.Fatalf("expected connect timeout %v, got %v", postgres.ConnectTimeout, config.ConnectTimeout)
 	}
 
 	if config.Host != params.Host || config.Database != params.Database || config.User != params.User {

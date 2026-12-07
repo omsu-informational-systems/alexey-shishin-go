@@ -9,6 +9,8 @@ import (
 )
 
 func TestRegistrationRequestPayloadRoundTrip(t *testing.T) {
+	t.Parallel()
+
 	description := "учебный стенд"
 	original := registrationevents.RegistrationRequestPayload{
 		SecretKey:    "secret",
@@ -37,6 +39,8 @@ func TestRegistrationRequestPayloadRoundTrip(t *testing.T) {
 }
 
 func TestRegistrationResultPayloadRoundTrip(t *testing.T) {
+	t.Parallel()
+
 	original := registrationevents.RegistrationResultPayload{
 		SecretKey:   "secret",
 		AccountID:   "acc-1",
@@ -63,6 +67,8 @@ func TestRegistrationResultPayloadRoundTrip(t *testing.T) {
 }
 
 func TestRegistrationResultPayloadSerializesAccountIDForMatching(t *testing.T) {
+	t.Parallel()
+
 	raw, err := json.Marshal(registrationevents.RegistrationResultPayload{AccountID: "acc-1", Status: registrationevents.RegistrationStatusRegistered})
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
@@ -79,6 +85,8 @@ func TestRegistrationResultPayloadSerializesAccountIDForMatching(t *testing.T) {
 }
 
 func TestRegistrationRequestPayloadSerializesRequiredKeys(t *testing.T) {
+	t.Parallel()
+
 	raw, err := json.Marshal(registrationevents.RegistrationRequestPayload{
 		SecretKey: "s", AccountID: "a", GroupID: "g", StrategyID: "st", ServiceName: "svc",
 	})

@@ -52,6 +52,7 @@ linters:
     - perfsprint
     - predeclared
     - revive
+    - testifylint
     - testpackage
     - thelper
     - tparallel

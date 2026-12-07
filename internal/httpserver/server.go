@@ -26,6 +26,8 @@ func New(addr, serviceName, serviceVersion string, registry *health.Registry) *h
 	}
 }
 
-func registerRoutesExemptFromFutureAuthMiddleware(mux *http.ServeMux, serviceName, serviceVersion string, registry *health.Registry) {
+func registerRoutesExemptFromFutureAuthMiddleware(
+	mux *http.ServeMux, serviceName, serviceVersion string, registry *health.Registry,
+) {
 	mux.HandleFunc("/health", newHealthHandler(serviceName, serviceVersion, registry))
 }

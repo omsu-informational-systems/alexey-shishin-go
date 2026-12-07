@@ -12,10 +12,10 @@ import (
 )
 
 const (
-	connectTimeout  = 5 * time.Second
-	pingTimeout     = 2 * time.Second
-	awaitBackoffMin = 500 * time.Millisecond
-	awaitBackoffMax = 5 * time.Second
+	connectTimeout      = 5 * time.Second
+	pingTimeout         = 2 * time.Second
+	awaitBackoffFloor   = 500 * time.Millisecond
+	awaitBackoffCeiling = 5 * time.Second
 )
 
 type DB struct {
@@ -97,7 +97,7 @@ func (w readinessWaiter) await(ctx context.Context) error {
 			"error", err.Error(),
 		)
 
-		if sleepErr := w.sleep(ctx, retry.Backoff(attempt, awaitBackoffMin, awaitBackoffMax)); sleepErr != nil {
+		if sleepErr := w.sleep(ctx, retry.Backoff(attempt, awaitBackoffFloor, awaitBackoffCeiling)); sleepErr != nil {
 			return sleepErr
 		}
 	}

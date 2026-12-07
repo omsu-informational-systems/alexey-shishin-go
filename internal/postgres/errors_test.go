@@ -1,4 +1,4 @@
-package postgres
+package postgres_test
 
 import (
 	"context"
@@ -13,9 +13,12 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/omsu-informational-systems/alexey-shishin/internal/ledger"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/postgres"
 )
 
 func TestClassifyMapsTransientFailuresToErrUnavailable(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]error{
 		"connection exception":    &pgconn.PgError{Code: "08006"},
 		"admin shutdown":          &pgconn.PgError{Code: "57P01"},
@@ -30,7 +33,9 @@ func TestClassifyMapsTransientFailuresToErrUnavailable(t *testing.T) {
 	}
 	for name, cause := range cases {
 		t.Run(name, func(t *testing.T) {
-			err := classify("op", cause)
+			t.Parallel()
+
+			err := postgres.Classify("op", cause)
 
 			if !errors.Is(err, ledger.ErrUnavailable) {
 				t.Fatalf("expected ErrUnavailable, got %v", err)
@@ -44,6 +49,8 @@ func TestClassifyMapsTransientFailuresToErrUnavailable(t *testing.T) {
 }
 
 func TestClassifyKeepsPermanentFailuresPermanent(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]error{
 		"unique violation on other constraint": &pgconn.PgError{Code: "23505", ConstraintName: "recommendations_pkey"},
 		"foreign key violation":                &pgconn.PgError{Code: "23503"},
@@ -54,7 +61,9 @@ func TestClassifyKeepsPermanentFailuresPermanent(t *testing.T) {
 	}
 	for name, cause := range cases {
 		t.Run(name, func(t *testing.T) {
-			err := classify("op", cause)
+			t.Parallel()
+
+			err := postgres.Classify("op", cause)
 
 			if errors.Is(err, ledger.ErrUnavailable) || errors.Is(err, ledger.ErrAlreadyRecorded) {
 				t.Fatalf("expected a plain permanent error, got %v", err)
@@ -68,7 +77,9 @@ func TestClassifyKeepsPermanentFailuresPermanent(t *testing.T) {
 }
 
 func TestClassifyMapsCandlePrimaryKeyViolationToErrAlreadyRecorded(t *testing.T) {
-	err := classify("save decision", &pgconn.PgError{Code: "23505", ConstraintName: "candles_pkey"})
+	t.Parallel()
+
+	err := postgres.Classify("save decision", &pgconn.PgError{Code: "23505", ConstraintName: "candles_pkey"})
 
 	if !errors.Is(err, ledger.ErrAlreadyRecorded) {
 		t.Fatalf("expected ErrAlreadyRecorded, got %v", err)
@@ -80,12 +91,16 @@ func TestClassifyMapsCandlePrimaryKeyViolationToErrAlreadyRecorded(t *testing.T)
 }
 
 func TestClassifyPassesNilThrough(t *testing.T) {
-	if err := classify("op", nil); err != nil {
+	t.Parallel()
+
+	if err := postgres.Classify("op", nil); err != nil {
 		t.Fatalf("expected nil, got %v", err)
 	}
 }
 
 func TestClassifyMigrationMapsConnectionFailuresToErrUnavailable(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]error{
 		"connect error":          &pgconn.ConnectError{},
 		"lock failed on dropped": &database.Error{OrigErr: &pgconn.PgError{Code: "08006"}, Err: "try lock failed"},
@@ -97,7 +112,9 @@ func TestClassifyMigrationMapsConnectionFailuresToErrUnavailable(t *testing.T) {
 	}
 	for name, cause := range cases {
 		t.Run(name, func(t *testing.T) {
-			err := classifyMigration("migrate up", cause)
+			t.Parallel()
+
+			err := postgres.ClassifyMigration("migrate up", cause)
 
 			if !errors.Is(err, ledger.ErrUnavailable) {
 				t.Fatalf("expected ErrUnavailable, got %v", err)
@@ -107,6 +124,8 @@ func TestClassifyMigrationMapsConnectionFailuresToErrUnavailable(t *testing.T) {
 }
 
 func TestClassifyMigrationKeepsPermanentFailuresPermanent(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]error{
 		"sql syntax error":   database.Error{OrigErr: &pgconn.PgError{Code: "42601"}, Err: "migration failed"},
 		"duplicate relation": &database.Error{OrigErr: &pgconn.PgError{Code: "42P07"}},
@@ -119,7 +138,9 @@ func TestClassifyMigrationKeepsPermanentFailuresPermanent(t *testing.T) {
 	}
 	for name, cause := range cases {
 		t.Run(name, func(t *testing.T) {
-			err := classifyMigration("migrate up", cause)
+			t.Parallel()
+
+			err := postgres.ClassifyMigration("migrate up", cause)
 
 			if errors.Is(err, ledger.ErrUnavailable) {
 				t.Fatalf("expected a permanent error, got %v", err)
@@ -133,7 +154,9 @@ func TestClassifyMigrationKeepsPermanentFailuresPermanent(t *testing.T) {
 }
 
 func TestClassifyMigrationPassesNilThrough(t *testing.T) {
-	if err := classifyMigration("migrate up", nil); err != nil {
+	t.Parallel()
+
+	if err := postgres.ClassifyMigration("migrate up", nil); err != nil {
 		t.Fatalf("expected nil, got %v", err)
 	}
 }

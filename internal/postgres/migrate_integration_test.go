@@ -83,6 +83,8 @@ func assertProcessedAtIndex(t *testing.T, db *postgres.DB, want bool) {
 }
 
 func TestMigrateCreatesSchemaOnEmptyDatabase(t *testing.T) {
+	t.Parallel()
+
 	params := postgrestest.Create(t)
 
 	if err := postgres.Migrate(params); err != nil {
@@ -108,6 +110,8 @@ func TestMigrateCreatesSchemaOnEmptyDatabase(t *testing.T) {
 }
 
 func TestMigrateIsIdempotent(t *testing.T) {
+	t.Parallel()
+
 	params := postgrestest.Create(t)
 
 	for run := 1; run <= 3; run++ {
@@ -122,13 +126,15 @@ func TestMigrateIsIdempotent(t *testing.T) {
 	}
 	defer func() { _ = migrator.Close() }()
 
-	version, dirty, err := migrator.Version()
-	if err != nil || version != 4 || dirty {
-		t.Fatalf("expected clean version 4, got %d dirty=%v err=%v", version, dirty, err)
+	version, err := migrator.Version()
+	if err != nil || version.Version != 4 || version.Dirty {
+		t.Fatalf("expected clean version 4, got %+v err=%v", version, err)
 	}
 }
 
 func TestMigrateUpDownUpCycle(t *testing.T) {
+	t.Parallel()
+
 	params := postgrestest.Create(t)
 	db := openPool(t, params)
 	tables := []string{"candles", "recommendations", "strategy_state"}
@@ -165,6 +171,8 @@ func TestMigrateUpDownUpCycle(t *testing.T) {
 }
 
 func TestSchemaRejectsRecommendationWithoutCandle(t *testing.T) {
+	t.Parallel()
+
 	database := postgrestest.New(t)
 
 	_, err := database.DB.Pool().Exec(context.Background(), `
@@ -177,6 +185,8 @@ values ('rec-1', 'evt-1', 'missing-candle', 'run-1', 'SBER', 1, 'HOLD', 0, 0, 'O
 }
 
 func TestSchemaRejectsUnknownDispositionAndSignal(t *testing.T) {
+	t.Parallel()
+
 	database := postgrestest.New(t)
 	ctx := context.Background()
 
@@ -206,6 +216,8 @@ values ('rec-1', 'evt-1', 'c-2', 'run-1', 'SBER', 1, 'WAIT', 0, 0, 'OK', 'r', '{
 }
 
 func TestMigrateOnDirtyDatabaseFailsPermanently(t *testing.T) {
+	t.Parallel()
+
 	params := postgrestest.Create(t)
 	if err := postgres.Migrate(params); err != nil {
 		t.Fatalf("migrate: %v", err)

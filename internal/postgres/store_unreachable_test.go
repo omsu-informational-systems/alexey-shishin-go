@@ -1,4 +1,4 @@
-package postgres
+package postgres_test
 
 import (
 	"context"
@@ -7,19 +7,22 @@ import (
 	"testing"
 
 	"github.com/omsu-informational-systems/alexey-shishin/internal/ledger"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/postgres"
 )
 
 func TestStoreOnUnreachableServerReportsUnavailableWithoutPassword(t *testing.T) {
-	ctx := context.Background()
-	params := Params{Host: "127.0.0.1", Port: 1, Database: "vwap", User: "vwap_user", Password: "pg-secret-value", SSLMode: "disable"}
+	t.Parallel()
 
-	db, err := Open(ctx, params)
+	ctx := context.Background()
+	params := postgres.Params{Host: "127.0.0.1", Port: 1, Database: "vwap", User: "vwap_user", Password: "pg-secret-value", SSLMode: "disable"}
+
+	db, err := postgres.Open(ctx, params)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
 	defer db.Close()
 
-	store := NewStore(db, nil)
+	store := postgres.NewStore(db, nil)
 
 	_, _, findErr := store.FindCandle(ctx, "c-1")
 	saveErr := store.MarkPublished(ctx, "c-1")

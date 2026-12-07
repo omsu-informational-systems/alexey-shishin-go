@@ -1,4 +1,4 @@
-package startup
+package startup_test
 
 import (
 	"bytes"
@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+
+	"github.com/omsu-informational-systems/alexey-shishin/internal/startup"
 )
 
 type fakeAwaiter struct {
@@ -41,12 +43,12 @@ func (f *fakeRestorer) Restore(context.Context) error {
 	return err
 }
 
-func asFailure(t *testing.T, err error) *Failure {
+func asFailure(t *testing.T, err error) *startup.Failure {
 	t.Helper()
 
-	var failure *Failure
+	var failure *startup.Failure
 	if !errors.As(err, &failure) {
-		t.Fatalf("expected *Failure, got %T: %v", err, err)
+		t.Fatalf("expected *startup.Failure, got %T: %v", err, err)
 	}
 
 	return failure
@@ -55,7 +57,7 @@ func asFailure(t *testing.T, err error) *Failure {
 func requireNotFailure(t *testing.T, err error) {
 	t.Helper()
 
-	var failure *Failure
+	var failure *startup.Failure
 	if errors.As(err, &failure) {
 		t.Fatalf("cancellation must not be reported as a failure: %v", err)
 	}
@@ -66,12 +68,14 @@ func requireNotFailure(t *testing.T, err error) {
 }
 
 func TestAwaitDatabaseSucceeds(t *testing.T) {
+	t.Parallel()
+
 	var logs bytes.Buffer
 
 	logger := slog.New(slog.NewJSONHandler(&logs, nil))
 	awaiter := &fakeAwaiter{}
 
-	if err := AwaitDatabase(context.Background(), awaiter, logger); err != nil {
+	if err := startup.AwaitDatabase(context.Background(), awaiter, logger); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
@@ -81,9 +85,11 @@ func TestAwaitDatabaseSucceeds(t *testing.T) {
 }
 
 func TestAwaitDatabaseReportsPersistentErrorAsFailure(t *testing.T) {
+	t.Parallel()
+
 	cause := errors.New("postgres: await ready: password authentication failed")
 
-	err := AwaitDatabase(context.Background(), &fakeAwaiter{err: cause}, slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil)))
+	err := startup.AwaitDatabase(context.Background(), &fakeAwaiter{err: cause}, slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil)))
 
 	failure := asFailure(t, err)
 	if failure.Message != "postgres connection failed, check POSTGRES_* settings" {
@@ -96,19 +102,23 @@ func TestAwaitDatabaseReportsPersistentErrorAsFailure(t *testing.T) {
 }
 
 func TestAwaitDatabaseCancellationIsNotFailure(t *testing.T) {
+	t.Parallel()
+
 	ctx, cancel := context.WithCancel(context.Background())
 	awaiter := &fakeAwaiter{err: context.Canceled, cancel: cancel}
 
-	err := AwaitDatabase(ctx, awaiter, slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil)))
+	err := startup.AwaitDatabase(ctx, awaiter, slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil)))
 
 	requireNotFailure(t, err)
 }
 
 func TestApplyMigrationsSucceeds(t *testing.T) {
+	t.Parallel()
+
 	retrier := newRecordedRetrier(t)
 	script := &scriptedCall{}
 
-	if err := ApplyMigrations(context.Background(), retrier, script.call); err != nil {
+	if err := startup.ApplyMigrations(context.Background(), retrier, script.call); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
@@ -118,10 +128,12 @@ func TestApplyMigrationsSucceeds(t *testing.T) {
 }
 
 func TestApplyMigrationsRetriesTransientErrorsThenSucceeds(t *testing.T) {
+	t.Parallel()
+
 	retrier := newRecordedRetrier(t)
 	script := &scriptedCall{errs: []error{unavailable(), unavailable(), unavailable()}}
 
-	if err := ApplyMigrations(context.Background(), retrier, script.call); err != nil {
+	if err := startup.ApplyMigrations(context.Background(), retrier, script.call); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
@@ -136,11 +148,13 @@ func TestApplyMigrationsRetriesTransientErrorsThenSucceeds(t *testing.T) {
 }
 
 func TestApplyMigrationsReportsPersistentErrorAsFailure(t *testing.T) {
+	t.Parallel()
+
 	retrier := newRecordedRetrier(t)
 	cause := errors.New("migration 3 failed: syntax error")
 	script := &scriptedCall{errs: []error{cause}}
 
-	err := ApplyMigrations(context.Background(), retrier, script.call)
+	err := startup.ApplyMigrations(context.Background(), retrier, script.call)
 
 	failure := asFailure(t, err)
 	if failure.Message != "database migration failed" {
@@ -157,6 +171,8 @@ func TestApplyMigrationsReportsPersistentErrorAsFailure(t *testing.T) {
 }
 
 func TestApplyMigrationsCancellationIsNotFailure(t *testing.T) {
+	t.Parallel()
+
 	retrier := newRecordedRetrier(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	script := &scriptedCall{errs: []error{unavailable(), unavailable(), unavailable()}}
@@ -169,16 +185,18 @@ func TestApplyMigrationsCancellationIsNotFailure(t *testing.T) {
 		return err
 	}
 
-	err := ApplyMigrations(ctx, retrier, migrate)
+	err := startup.ApplyMigrations(ctx, retrier, migrate)
 
 	requireNotFailure(t, err)
 }
 
 func TestRestoreStateSucceeds(t *testing.T) {
+	t.Parallel()
+
 	retrier := newRecordedRetrier(t)
 	restorer := &fakeRestorer{script: &scriptedCall{}}
 
-	if err := RestoreState(context.Background(), retrier, restorer); err != nil {
+	if err := startup.RestoreState(context.Background(), retrier, restorer); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
@@ -188,10 +206,12 @@ func TestRestoreStateSucceeds(t *testing.T) {
 }
 
 func TestRestoreStateRetriesTransientErrorsThenSucceeds(t *testing.T) {
+	t.Parallel()
+
 	retrier := newRecordedRetrier(t)
 	restorer := &fakeRestorer{script: &scriptedCall{errs: []error{unavailable(), unavailable()}}}
 
-	if err := RestoreState(context.Background(), retrier, restorer); err != nil {
+	if err := startup.RestoreState(context.Background(), retrier, restorer); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
@@ -206,11 +226,13 @@ func TestRestoreStateRetriesTransientErrorsThenSucceeds(t *testing.T) {
 }
 
 func TestRestoreStateReportsPersistentErrorAsFailure(t *testing.T) {
+	t.Parallel()
+
 	retrier := newRecordedRetrier(t)
 	cause := errors.New("ledger: restore: unsupported state version")
 	restorer := &fakeRestorer{script: &scriptedCall{errs: []error{cause}}}
 
-	err := RestoreState(context.Background(), retrier, restorer)
+	err := startup.RestoreState(context.Background(), retrier, restorer)
 
 	failure := asFailure(t, err)
 	if failure.Message != "strategy state restore failed" {
@@ -227,18 +249,22 @@ func TestRestoreStateReportsPersistentErrorAsFailure(t *testing.T) {
 }
 
 func TestRestoreStateCancellationIsNotFailure(t *testing.T) {
+	t.Parallel()
+
 	retrier := newRecordedRetrier(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	restorer := &fakeRestorer{script: &scriptedCall{errs: []error{unavailable(), unavailable(), unavailable()}}, cancel: cancel}
 
-	err := RestoreState(ctx, retrier, restorer)
+	err := startup.RestoreState(ctx, retrier, restorer)
 
 	requireNotFailure(t, err)
 }
 
 func TestFailureExposesMessageAndCause(t *testing.T) {
+	t.Parallel()
+
 	cause := errors.New("boom")
-	failure := &Failure{Message: "database migration failed", Err: cause}
+	failure := &startup.Failure{Message: "database migration failed", Err: cause}
 
 	if !strings.Contains(failure.Error(), "database migration failed") || !strings.Contains(failure.Error(), "boom") {
 		t.Fatalf("unexpected error text: %q", failure.Error())

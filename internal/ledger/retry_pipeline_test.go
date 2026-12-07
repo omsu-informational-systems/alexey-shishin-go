@@ -1,30 +1,33 @@
-package ledger
+package ledger_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"testing"
 	"time"
+
+	"github.com/omsu-informational-systems/alexey-shishin/internal/ledger"
 )
 
 func transientFailure(operation string) error {
-	return fmt.Errorf("postgres: %s: %w: %w", operation, ErrUnavailable, errors.New("connection refused"))
+	return fmt.Errorf("postgres: %s: %w: %w", operation, ledger.ErrUnavailable, errors.New("connection refused"))
 }
 
-func retryClearing(next candleHandler, sleeps *[]time.Duration, clear func()) *RetryingHandler {
-	handler := newRetrying(next, sleeps)
-	record := handler.sleep
-	handler.sleep = func(ctx context.Context, d time.Duration) error {
-		clear()
+func retryClearing(next candleHandler, sleeps *[]time.Duration, clearFn func()) *ledger.RetryingHandler {
+	return ledger.NewRetryingHandlerForTest(next, slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)),
+		func(_ context.Context, d time.Duration) error {
+			clearFn()
 
-		return record(ctx, d)
-	}
+			*sleeps = append(*sleeps, d)
 
-	return handler
+			return nil
+		})
 }
 
-func retryingDecision(t *testing.T, retrying *RetryingHandler, n int, price float64) error {
+func retryingDecision(t *testing.T, retrying *ledger.RetryingHandler, n int, price float64) error {
 	t.Helper()
 
 	cc := candleOf(n, price)
@@ -35,8 +38,8 @@ func retryingDecision(t *testing.T, retrying *RetryingHandler, n int, price floa
 func publicationsOf(p *pipeline, sourceEventID string) int {
 	count := 0
 
-	for _, event := range p.publisher.events {
-		if event.CausationID() == sourceEventID {
+	for i := range p.publisher.events {
+		if p.publisher.events[i].CausationID() == sourceEventID {
 			count++
 		}
 	}
@@ -45,6 +48,8 @@ func publicationsOf(p *pipeline, sourceEventID string) int {
 }
 
 func TestRetryAfterTransientSaveFailurePublishesOnceAndMatchesUninterruptedRun(t *testing.T) {
+	t.Parallel()
+
 	p := newPipeline(t)
 	reference := newReversion(t)
 
@@ -76,6 +81,8 @@ func TestRetryAfterTransientSaveFailurePublishesOnceAndMatchesUninterruptedRun(t
 }
 
 func TestRetryAfterTransientLookupFailureLeavesStateUntouched(t *testing.T) {
+	t.Parallel()
+
 	p := newPipeline(t)
 	reference := newReversion(t)
 
@@ -99,6 +106,8 @@ func TestRetryAfterTransientLookupFailureLeavesStateUntouched(t *testing.T) {
 }
 
 func TestRetryAfterTransientResyncFailureRestoresSeriesBeforeDeciding(t *testing.T) {
+	t.Parallel()
+
 	p := newPipeline(t)
 	reference := newReversion(t)
 
@@ -129,6 +138,8 @@ func TestRetryAfterTransientResyncFailureRestoresSeriesBeforeDeciding(t *testing
 }
 
 func TestRetryAfterTransientObservationFailureRecordsObservationOnce(t *testing.T) {
+	t.Parallel()
+
 	p := newPipeline(t)
 	reference := newReversion(t)
 
@@ -164,6 +175,8 @@ func TestRetryAfterTransientObservationFailureRecordsObservationOnce(t *testing.
 }
 
 func TestRetryAfterPublishFailureDoesNotRepeatPermanentProduceError(t *testing.T) {
+	t.Parallel()
+
 	p := newPipeline(t)
 
 	var sleeps []time.Duration

@@ -1,4 +1,4 @@
-package app
+package app_test
 
 import (
 	"context"
@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/omsu-informational-systems/alexey-shishin/internal/app"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/registration"
 )
 
@@ -32,7 +33,7 @@ func (r *fakeRunner) Run(ctx context.Context) {
 	<-ctx.Done()
 }
 
-func runAsync(ctx context.Context, s *Service) <-chan struct{} {
+func runAsync(ctx context.Context, s *app.Service) <-chan struct{} {
 	done := make(chan struct{})
 
 	go func() {
@@ -54,10 +55,12 @@ func awaitDone(t *testing.T, done <-chan struct{}) {
 }
 
 func TestRunStartsNoRunnerWhenRegistrationRejected(t *testing.T) {
+	t.Parallel()
+
 	r := newFakeRunner()
-	s := &Service{
+	s := &app.Service{
 		Registrar:    fakeRegistrar{result: registration.Result{Status: registration.StatusRejected, Reason: "bad"}},
-		OnRegistered: []Runner{r},
+		OnRegistered: []app.Runner{r},
 	}
 
 	awaitDone(t, runAsync(context.Background(), s))
@@ -68,10 +71,12 @@ func TestRunStartsNoRunnerWhenRegistrationRejected(t *testing.T) {
 }
 
 func TestRunStartsEveryRunnerWhenRegistered(t *testing.T) {
+	t.Parallel()
+
 	first, second := newFakeRunner(), newFakeRunner()
-	s := &Service{
+	s := &app.Service{
 		Registrar:    fakeRegistrar{result: registration.Result{Status: registration.StatusRegistered}},
-		OnRegistered: []Runner{first, second},
+		OnRegistered: []app.Runner{first, second},
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -94,10 +99,12 @@ func TestRunStartsEveryRunnerWhenRegistered(t *testing.T) {
 }
 
 func TestRunStartsNoRunnerWhenRegistrarFails(t *testing.T) {
+	t.Parallel()
+
 	r := newFakeRunner()
-	s := &Service{
+	s := &app.Service{
 		Registrar:    fakeRegistrar{err: errors.New("boom")},
-		OnRegistered: []Runner{r},
+		OnRegistered: []app.Runner{r},
 	}
 
 	awaitDone(t, runAsync(context.Background(), s))
@@ -108,13 +115,15 @@ func TestRunStartsNoRunnerWhenRegistrarFails(t *testing.T) {
 }
 
 func TestRunReturnsWhenContextCancelledDuringRegistration(t *testing.T) {
+	t.Parallel()
+
 	r := newFakeRunner()
-	blocking := RegistrarFunc(func(ctx context.Context) (registration.Result, error) {
+	blocking := app.RegistrarFunc(func(ctx context.Context) (registration.Result, error) {
 		<-ctx.Done()
 
 		return registration.Result{}, ctx.Err()
 	})
-	s := &Service{Registrar: blocking, OnRegistered: []Runner{r}}
+	s := &app.Service{Registrar: blocking, OnRegistered: []app.Runner{r}}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := runAsync(ctx, s)
@@ -128,10 +137,12 @@ func TestRunReturnsWhenContextCancelledDuringRegistration(t *testing.T) {
 }
 
 func TestRunWaitsForRunnersAndReturnsOnContextCancel(t *testing.T) {
+	t.Parallel()
+
 	r := newFakeRunner()
-	s := &Service{
+	s := &app.Service{
 		Registrar:    fakeRegistrar{result: registration.Result{Status: registration.StatusRegistered}},
-		OnRegistered: []Runner{r},
+		OnRegistered: []app.Runner{r},
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())

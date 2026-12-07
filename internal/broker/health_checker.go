@@ -34,15 +34,15 @@ func (c *LivenessChecker) Record(err error) {
 	c.state.Store(livenessState{recorded: true, err: err})
 }
 
-func (c *LivenessChecker) Check(ctx context.Context) (health.Status, string) {
-	s := c.state.Load().(livenessState)
-	if !s.recorded {
-		return health.StatusUNKNOWN, ""
+func (c *LivenessChecker) Check(_ context.Context) health.Component {
+	s, ok := c.state.Load().(livenessState)
+	if !ok || !s.recorded {
+		return health.Component{Status: health.StatusUNKNOWN}
 	}
 
 	if s.err != nil {
-		return health.StatusDOWN, unavailableDetails
+		return health.Component{Status: health.StatusDOWN, Details: unavailableDetails}
 	}
 
-	return health.StatusUP, ""
+	return health.Component{Status: health.StatusUP}
 }

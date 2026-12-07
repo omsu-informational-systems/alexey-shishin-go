@@ -1,4 +1,4 @@
-package candles
+package candles_test
 
 import (
 	"context"
@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/omsu-informational-systems/alexey-shishin/internal/candles"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/market/markettest"
 )
@@ -58,13 +59,13 @@ func waitFor(t *testing.T, cond func() bool, timeout time.Duration) {
 type fakeSource struct {
 	log       *callLog
 	mu        sync.Mutex
-	queue     []Delivery
+	queue     []candles.Delivery
 	fetchErr  error
 	commitErr error
 	commits   int
 }
 
-func (s *fakeSource) Fetch(_ context.Context) (Delivery, error) {
+func (s *fakeSource) Fetch(_ context.Context) (candles.Delivery, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -72,11 +73,11 @@ func (s *fakeSource) Fetch(_ context.Context) (Delivery, error) {
 		err := s.fetchErr
 		s.fetchErr = nil
 
-		return Delivery{}, err
+		return candles.Delivery{}, err
 	}
 
 	if len(s.queue) == 0 {
-		return Delivery{}, errors.New("no more fake deliveries queued")
+		return candles.Delivery{}, errors.New("no more fake deliveries queued")
 	}
 
 	d := s.queue[0]
@@ -118,30 +119,32 @@ func decodeCandleClosed(t *testing.T, cc market.CandleClosed) market.CandleClose
 	return cc
 }
 
-func decodedDelivery(t *testing.T, source *fakeSource, runID, ticker string, seq int64) Delivery {
+func decodedDelivery(t *testing.T, source *fakeSource, runID, ticker string, seq int64) candles.Delivery {
 	t.Helper()
 
-	return NewDecodedDelivery(candleMessage(t, runID, ticker, seq), source.commit)
+	return candles.NewDecodedDelivery(candleMessage(t, runID, ticker, seq), source.commit)
 }
 
-func skippedDelivery(source *fakeSource) Delivery {
-	return NewSkippedDelivery(source.commit)
+func skippedDelivery(source *fakeSource) candles.Delivery {
+	return candles.NewSkippedDelivery(source.commit)
 }
 
-func failedDelivery(err error) Delivery {
-	return NewFailedDelivery(err)
+func failedDelivery(err error) candles.Delivery {
+	return candles.NewFailedDelivery(err)
 }
 
 func TestHandleFeedsDecodedPayloadToHandlers(t *testing.T) {
+	t.Parallel()
+
 	var got market.Candle
 
 	handler := &capturingHandler{capture: func(c market.Candle) { got = c }}
 	source := &fakeSource{}
-	c := New(source, nil, handler)
+	c := candles.New(source, nil, handler)
 
 	delivery := decodedDelivery(t, source, "run-1", "SBER", 1)
 
-	if err := c.handle(context.Background(), &delivery); err != nil {
+	if err := c.TestHandle(context.Background(), &delivery); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
@@ -165,10 +168,10 @@ func TestHandleSkipsDeliveryCommitsAndDoesNotCallHandlers(t *testing.T) {
 
 	log := &callLog{}
 	source := &fakeSource{log: log}
-	c := New(source, nil, &recordingHandler{name: "h", log: log})
+	c := candles.New(source, nil, &recordingHandler{name: "h", log: log})
 
 	delivery := skippedDelivery(source)
-	if err := c.handle(context.Background(), &delivery); err != nil {
+	if err := c.TestHandle(context.Background(), &delivery); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
@@ -186,8 +189,8 @@ func TestHandleContinuesAfterSkippedDeliveryAndProcessesNextValidOne(t *testing.
 
 	fs := &fakeSource{}
 	fs.queue = append(fs.queue, skippedDelivery(fs), decodedDelivery(t, fs, "run-1", "SBER", 1))
-	stats := NewStats()
-	c := New(fs, nil, stats)
+	stats := candles.NewStats()
+	c := candles.New(fs, nil, stats)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -213,10 +216,10 @@ func TestHandleReturnsErrorWhenCommitOfSkippedDeliveryFails(t *testing.T) {
 	t.Parallel()
 
 	source := &fakeSource{commitErr: errors.New("commit failed")}
-	c := New(source, nil)
+	c := candles.New(source, nil)
 
 	delivery := skippedDelivery(source)
-	if err := c.handle(context.Background(), &delivery); err == nil {
+	if err := c.TestHandle(context.Background(), &delivery); err == nil {
 		t.Fatalf("expected the commit failure to surface")
 	}
 }
@@ -226,10 +229,10 @@ func TestHandleDoesNotCommitOrCallHandlersOnFailedDelivery(t *testing.T) {
 
 	log := &callLog{}
 	source := &fakeSource{log: log}
-	c := New(source, nil, &recordingHandler{name: "h", log: log})
+	c := candles.New(source, nil, &recordingHandler{name: "h", log: log})
 
 	delivery := failedDelivery(errors.New("decode broke"))
-	if err := c.handle(context.Background(), &delivery); err == nil {
+	if err := c.TestHandle(context.Background(), &delivery); err == nil {
 		t.Fatalf("expected a decode error")
 	}
 
@@ -239,15 +242,17 @@ func TestHandleDoesNotCommitOrCallHandlersOnFailedDelivery(t *testing.T) {
 }
 
 func TestHandleRunsAllHandlersInOrderBeforeCommit(t *testing.T) {
+	t.Parallel()
+
 	log := &callLog{}
 	source := &fakeSource{log: log}
-	c := New(source, nil,
+	c := candles.New(source, nil,
 		&recordingHandler{name: "first", log: log},
 		&recordingHandler{name: "second", log: log},
 	)
 
 	delivery := decodedDelivery(t, source, "run-1", "SBER", 5)
-	if err := c.handle(context.Background(), &delivery); err != nil {
+	if err := c.TestHandle(context.Background(), &delivery); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
@@ -258,16 +263,18 @@ func TestHandleRunsAllHandlersInOrderBeforeCommit(t *testing.T) {
 }
 
 func TestHandleDoesNotCommitAndStopsWhenHandlerFails(t *testing.T) {
+	t.Parallel()
+
 	log := &callLog{}
 	source := &fakeSource{log: log}
-	c := New(source, nil,
+	c := candles.New(source, nil,
 		&recordingHandler{name: "first", log: log},
 		&recordingHandler{name: "failing", log: log, err: errors.New("boom")},
 		&recordingHandler{name: "third", log: log},
 	)
 
 	delivery := decodedDelivery(t, source, "run-1", "SBER", 5)
-	if err := c.handle(context.Background(), &delivery); err == nil {
+	if err := c.TestHandle(context.Background(), &delivery); err == nil {
 		t.Fatalf("expected the handler error to surface")
 	}
 
@@ -278,12 +285,14 @@ func TestHandleDoesNotCommitAndStopsWhenHandlerFails(t *testing.T) {
 }
 
 func TestHandleCommitsExactlyOnceWhenAllHandlersSucceed(t *testing.T) {
+	t.Parallel()
+
 	source := &fakeSource{}
 	log := &callLog{}
-	c := New(source, nil, &recordingHandler{name: "a", log: log}, &recordingHandler{name: "b", log: log})
+	c := candles.New(source, nil, &recordingHandler{name: "a", log: log}, &recordingHandler{name: "b", log: log})
 
 	delivery := decodedDelivery(t, source, "run-1", "SBER", 5)
-	if err := c.handle(context.Background(), &delivery); err != nil {
+	if err := c.TestHandle(context.Background(), &delivery); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
@@ -293,11 +302,13 @@ func TestHandleCommitsExactlyOnceWhenAllHandlersSucceed(t *testing.T) {
 }
 
 func TestHandleWithoutHandlersStillCommitsCandle(t *testing.T) {
+	t.Parallel()
+
 	source := &fakeSource{}
-	c := New(source, nil)
+	c := candles.New(source, nil)
 
 	delivery := decodedDelivery(t, source, "run-1", "SBER", 5)
-	if err := c.handle(context.Background(), &delivery); err != nil {
+	if err := c.TestHandle(context.Background(), &delivery); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
@@ -307,9 +318,11 @@ func TestHandleWithoutHandlersStillCommitsCandle(t *testing.T) {
 }
 
 func TestRunRecoversFromTransientFetchErrorAndProcessesQueuedCandle(t *testing.T) {
+	t.Parallel()
+
 	fs := &fakeSource{fetchErr: errors.New("broker unavailable")}
-	stats := NewStats()
-	c := New(fs, nil, stats)
+	stats := candles.NewStats()
+	c := candles.New(fs, nil, stats)
 
 	fs.mu.Lock()
 	fs.queue = append(fs.queue, decodedDelivery(t, fs, "run-1", "SBER", 1))

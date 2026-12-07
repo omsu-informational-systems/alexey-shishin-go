@@ -20,9 +20,10 @@ const (
 	connectionClass      = "08"
 	operatorClass        = "57"
 	insufficientResClass = "53"
+	sqlStateClassLength  = 2
 )
 
-func classify(operation string, err error) error {
+func classifyError(operation string, err error) error {
 	if err == nil {
 		return nil
 	}
@@ -38,7 +39,7 @@ func classify(operation string, err error) error {
 	return fmt.Errorf("postgres: %s: %w", operation, err)
 }
 
-func classifyMigration(operation string, err error) error {
+func classifyMigrationError(operation string, err error) error {
 	if err == nil {
 		return nil
 	}
@@ -97,11 +98,11 @@ func isUnavailable(err error) bool {
 }
 
 func unavailableSQLState(code string) bool {
-	if len(code) < 2 {
+	if len(code) < sqlStateClassLength {
 		return false
 	}
 
-	switch code[:2] {
+	switch code[:sqlStateClassLength] {
 	case connectionClass, operatorClass, insufficientResClass:
 		return true
 	default:
