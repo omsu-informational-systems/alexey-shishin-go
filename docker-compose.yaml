@@ -32,6 +32,9 @@ services:
         condition: service_healthy
     ports:
       - "8080:8080"
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
     restart: unless-stopped
     stop_grace_period: 30s
     healthcheck:
