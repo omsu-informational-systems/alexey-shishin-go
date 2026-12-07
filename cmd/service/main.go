@@ -10,7 +10,37 @@ import (
 
 const shutdownTimeout = 10 * time.Second
 
+const exitFailure = 1
+
 func main() {
+	os.Exit(run())
+}
+
+func run() int {
+	failed := false
+
+	func() {
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				if _, ok := recovered.(fatalExit); !ok {
+					panic(recovered)
+				}
+
+				failed = true
+			}
+		}()
+
+		serve()
+	}()
+
+	if failed {
+		return exitFailure
+	}
+
+	return 0
+}
+
+func serve() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 
 	wired := wire(logger)
@@ -30,5 +60,4 @@ func main() {
 	})
 
 	wired.stop()
-	os.Exit(0)
 }
