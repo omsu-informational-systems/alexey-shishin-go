@@ -36,6 +36,7 @@ func ApplyMigrations(ctx context.Context, retries retrier, migrate func() error)
 
 func RestoreState(ctx context.Context, retries retrier, restorer stateRestorer) error {
 	restore := func() error { return restorer.Restore(ctx) }
+
 	return classify(ctx, restoreStateMessage, retries.Do(ctx, stateRestoreOperation, restore))
 }
 
@@ -43,8 +44,10 @@ func classify(ctx context.Context, message string, err error) error {
 	if err == nil {
 		return nil
 	}
+
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return ctxErr
 	}
+
 	return &Failure{Message: message, Err: err}
 }

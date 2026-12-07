@@ -7,8 +7,7 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/events"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/strategy"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
 )
 
 const persistTimeout = 8 * time.Second
@@ -24,7 +23,7 @@ type staleStore interface {
 
 type observedState interface {
 	snapshotter
-	Observe(payload events.CandleClosedPayload)
+	Observe(candle market.Candle)
 }
 
 type StaleRecorder struct {
@@ -42,62 +41,73 @@ func (r *StaleRecorder) log() *slog.Logger {
 	if r.logger != nil {
 		return r.logger
 	}
+
 	return slog.Default()
 }
 
-func (r *StaleRecorder) HandleCandle(ctx context.Context, env events.Envelope, payload events.CandleClosedPayload) error {
-	_, found, err := r.store.FindCandle(ctx, env.EventID)
+func (r *StaleRecorder) HandleCandle(ctx context.Context, cc market.CandleClosed) error {
+	_, found, err := r.store.FindCandle(ctx, cc.EventID())
 	if err != nil {
 		return err
 	}
+
 	if found {
-		r.logAlreadyProcessed(env, payload)
+		r.logAlreadyProcessed(&cc)
+
 		return nil
 	}
 
-	key := seriesKeyOf(payload)
+	candle := cc.Candle()
+	key := seriesKeyOf(&candle)
+
 	if err := r.sync.ensure(ctx, key); err != nil {
 		return err
 	}
 
-	r.state.Observe(payload)
+	r.state.Observe(cc.Candle())
 
 	persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), persistTimeout)
 	defer cancel()
 
-	err = r.save(persistCtx, env, payload, key)
+	err = r.save(persistCtx, &cc, key)
 	if err == nil {
 		return nil
 	}
 
 	r.sync.markDirty(key)
+
 	if errors.Is(err, ErrAlreadyRecorded) {
-		r.logAlreadyProcessed(env, payload)
+		r.logAlreadyProcessed(&cc)
+
 		return nil
 	}
+
 	return err
 }
 
-func (r *StaleRecorder) save(ctx context.Context, env events.Envelope, payload events.CandleClosedPayload, key strategy.SeriesKey) error {
+func (r *StaleRecorder) save(ctx context.Context, cc *market.CandleClosed, key market.SeriesKey) error {
 	snapshot, err := r.state.Snapshot(key)
 	if err != nil {
 		return fmt.Errorf("ledger: snapshot strategy state: %w", err)
 	}
-	candle, err := candleRecordOf(env, payload, DispositionObserved)
+
+	candle, err := candleRecordOf(cc, DispositionObserved)
 	if err != nil {
 		return err
 	}
+
 	return r.store.SaveObservation(ctx, ObservationRecord{
 		Candle: candle,
-		State:  stateRecordOf(snapshot, env, payload),
+		State:  stateRecordOf(snapshot, cc),
 	})
 }
 
-func (r *StaleRecorder) logAlreadyProcessed(env events.Envelope, payload events.CandleClosedPayload) {
+func (r *StaleRecorder) logAlreadyProcessed(cc *market.CandleClosed) {
+	candle := cc.Candle()
 	r.log().Info("candle already processed",
-		"eventId", env.EventID,
-		"runId", payload.RunID,
-		"ticker", payload.Instrument.Ticker,
-		"sequenceNumber", payload.SequenceNumber,
+		"eventId", cc.EventID(),
+		"runId", candle.RunID(),
+		"ticker", candle.Instrument().Ticker,
+		"sequenceNumber", candle.SequenceNumber(),
 	)
 }

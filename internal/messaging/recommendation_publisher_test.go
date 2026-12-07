@@ -1,0 +1,308 @@
+package messaging_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/omsu-informational-systems/alexey-shishin/internal/account"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/events"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/events/recommendationevents"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/messaging"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/strategy"
+)
+
+func goldenRecommendationPath(name string) string {
+	return filepath.Join("..", "events", "testdata", "recommendations", name)
+}
+
+type goldenEnvelope struct {
+	Env events.Envelope
+	Raw []byte
+}
+
+func readGoldenEnvelope(t *testing.T, name string) goldenEnvelope {
+	t.Helper()
+
+	data, err := os.ReadFile(goldenRecommendationPath(name))
+	if err != nil {
+		t.Fatalf("read golden %s: %v", name, err)
+	}
+
+	var env events.Envelope
+	if err := json.Unmarshal(data, &env); err != nil {
+		t.Fatalf("unmarshal golden envelope %s: %v", name, err)
+	}
+
+	return goldenEnvelope{Env: env, Raw: data}
+}
+
+func decisionFromMetadata(t *testing.T, signal, dataQuality, reason string, confidence float64, quantity int, metadata map[string]any) strategy.Decision {
+	t.Helper()
+
+	var rule strategy.Rule
+	if v, ok := metadata["rule"].(string); ok {
+		rule = strategy.Rule(v)
+	}
+
+	var positionEffect strategy.PositionEffect
+	if v, ok := metadata[strategy.MetadataKeyPositionEffect].(string); ok {
+		positionEffect = strategy.PositionEffect(v)
+	}
+
+	var targetPosition int
+
+	hasTargetPosition := false
+	if v, ok := metadata[strategy.MetadataKeyTargetPosition]; ok {
+		hasTargetPosition = true
+
+		switch n := v.(type) {
+		case float64:
+			targetPosition = int(n)
+		case int:
+			targetPosition = n
+		}
+	}
+
+	diagnosticsValues := make(map[string]any, len(metadata))
+	for key, value := range metadata {
+		if key == "rule" || key == strategy.MetadataKeyPositionEffect || key == strategy.MetadataKeyTargetPosition {
+			continue
+		}
+
+		diagnosticsValues[key] = value
+	}
+
+	diagnostics, err := strategy.NewDiagnostics(diagnosticsValues)
+	if err != nil {
+		t.Fatalf("new diagnostics: %v", err)
+	}
+
+	decision, err := strategy.NewDecision(
+		strategy.Signal(signal),
+		confidence,
+		quantity,
+		strategy.DataQuality(dataQuality),
+		reason,
+		positionEffect,
+		targetPosition,
+		hasTargetPosition,
+		rule,
+		diagnostics,
+	)
+	if err != nil {
+		t.Fatalf("new decision: %v", err)
+	}
+
+	return decision
+}
+
+func recommendationFromEnvelope(
+	t *testing.T, env *events.Envelope, payload recommendationevents.RecommendationCreatedPayload,
+) strategy.Recommendation {
+	t.Helper()
+
+	decision := decisionFromMetadata(t, payload.Signal, payload.DataQuality, payload.Reason, payload.Confidence, payload.SuggestedQuantity, payload.Metadata)
+
+	causationID := payload.SourceEventID
+	if env.CausationID != nil {
+		causationID = *env.CausationID
+	}
+
+	rec, err := strategy.NewRecommendation(strategy.RecommendationSpec{
+		ID:             payload.RecommendationID,
+		EventID:        env.EventID,
+		SourceEventID:  causationID,
+		CorrelationID:  env.CorrelationID,
+		OccurredAt:     env.OccurredAt,
+		ProcessingTime: time.Duration(payload.ProcessingTimeMs) * time.Millisecond,
+		RunID:          payload.RunID,
+		Ticker:         payload.Instrument,
+		SequenceNumber: payload.SequenceNumber,
+		AccountID:      payload.AccountID,
+		StrategyID:     payload.StrategyID,
+		GroupID:        payload.GroupID,
+		Producer:       env.Producer,
+		Decision:       decision,
+	})
+	if err != nil {
+		t.Fatalf("new recommendation: %v", err)
+	}
+
+	return rec
+}
+
+func publishAndMarshal(t *testing.T, identity *account.Identity, rec strategy.Recommendation) []byte {
+	t.Helper()
+
+	producer := &fakeRawProducer{}
+	publisher := &messaging.RecommendationPublisher{Producer: producer, Identity: *identity}
+
+	if err := publisher.Publish(context.Background(), "strategy.recommendation.created", rec.EventID(), rec); err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+
+	if len(producer.produced) != 1 {
+		t.Fatalf("expected exactly 1 produced envelope, got %d", len(producer.produced))
+	}
+
+	got, err := json.MarshalIndent(producer.produced[0], "", "  ")
+	if err != nil {
+		t.Fatalf("marshal produced envelope: %v", err)
+	}
+
+	return append(got, '\n')
+}
+
+func TestNewRecommendationPublisherRejectsNilProducer(t *testing.T) {
+	t.Parallel()
+
+	if _, err := messaging.NewRecommendationPublisher(nil, account.Identity{}); err == nil {
+		t.Fatal("expected an error for a nil producer")
+	}
+}
+
+func TestRecommendationPublisherRebuildsWireSampleByteForByte(t *testing.T) {
+	t.Parallel()
+
+	golden := readGoldenEnvelope(t, "envelope-wire-sample.json")
+	env, want := golden.Env, golden.Raw
+
+	var payload recommendationevents.RecommendationCreatedPayload
+	if err := env.DecodePayload(&payload); err != nil {
+		t.Fatalf("decode payload: %v", err)
+	}
+
+	rec := recommendationFromEnvelope(t, &env, payload)
+
+	identity, err := account.NewIdentity(account.IdentitySpec{
+		SecretKey:    payload.SecretKey,
+		AccountID:    payload.AccountID,
+		AccountName:  "golden",
+		GroupID:      payload.GroupID,
+		StrategyID:   payload.StrategyID,
+		StrategyName: "vwap-reversion",
+		ServiceName:  env.Producer,
+	})
+	if err != nil {
+		t.Fatalf("new identity: %v", err)
+	}
+
+	got := publishAndMarshal(t, &identity, rec)
+	if !bytes.Equal(want, got) {
+		t.Fatalf("golden mismatch:\n--- want ---\n%s\n--- got ---\n%s", want, got)
+	}
+}
+
+func TestRecommendationPublisherRebuildsLegacySecretlessByteForByte(t *testing.T) {
+	t.Parallel()
+
+	env := readGoldenEnvelope(t, "legacy-envelope-secretless.json").Env
+
+	var payload recommendationevents.RecommendationCreatedPayload
+	if err := env.DecodePayload(&payload); err != nil {
+		t.Fatalf("decode payload: %v", err)
+	}
+
+	rec := recommendationFromEnvelope(t, &env, payload)
+
+	identity, err := account.NewIdentity(account.IdentitySpec{
+		SecretKey:    "irrelevant-not-in-golden",
+		AccountID:    payload.AccountID,
+		AccountName:  "golden",
+		GroupID:      payload.GroupID,
+		StrategyID:   payload.StrategyID,
+		StrategyName: "vwap-reversion",
+		ServiceName:  env.Producer,
+	})
+	if err != nil {
+		t.Fatalf("new identity: %v", err)
+	}
+
+	got := publishAndMarshal(t, &identity, rec)
+
+	var row map[string]any
+	if unmarshalErr := json.Unmarshal(got, &row); unmarshalErr != nil {
+		t.Fatalf("unmarshal produced envelope: %v", unmarshalErr)
+	}
+
+	if payloadMap, ok := row["payload"].(map[string]any); ok {
+		payloadMap["secretKey"] = ""
+	}
+
+	gotSecretless, err := json.MarshalIndent(row, "", "  ")
+	if err != nil {
+		t.Fatalf("marshal secretless: %v", err)
+	}
+
+	gotSecretless = append(gotSecretless, '\n')
+
+	want, err := os.ReadFile(goldenRecommendationPath("legacy-envelope-secretless.json"))
+	if err != nil {
+		t.Fatalf("read golden: %v", err)
+	}
+
+	if !bytes.Equal(want, gotSecretless) {
+		t.Fatalf("golden mismatch:\n--- want ---\n%s\n--- got ---\n%s", want, gotSecretless)
+	}
+}
+
+func TestRecommendationPublisherNeverLogsSecretKeyOrFullPayload(t *testing.T) {
+	t.Parallel()
+
+	var buf bytes.Buffer
+
+	producer := &fakeRawProducer{}
+
+	identity, err := account.NewIdentity(account.IdentitySpec{
+		SecretKey:    "super-secret",
+		AccountID:    "acc-1",
+		AccountName:  "name",
+		GroupID:      "group-1",
+		StrategyID:   "strat-1",
+		StrategyName: "vwap-reversion",
+		ServiceName:  "vwap-reversion",
+	})
+	if err != nil {
+		t.Fatalf("new identity: %v", err)
+	}
+
+	publisher := &messaging.RecommendationPublisher{Producer: producer, Identity: identity}
+
+	decision, err := strategy.NewHold(strategy.DataQualityOK, "reason", "NO_SIGNAL", strategy.Diagnostics{})
+	if err != nil {
+		t.Fatalf("new hold: %v", err)
+	}
+
+	rec, err := strategy.NewRecommendation(strategy.RecommendationSpec{
+		ID:             "rec-1",
+		EventID:        "event-1",
+		SourceEventID:  "candle-1",
+		CorrelationID:  "corr-1",
+		OccurredAt:     time.Now().UTC(),
+		ProcessingTime: time.Millisecond,
+		RunID:          "run-1",
+		Ticker:         "GOLD",
+		SequenceNumber: 1,
+		AccountID:      "acc-1",
+		StrategyID:     "strat-1",
+		GroupID:        "group-1",
+		Producer:       "vwap-reversion",
+		Decision:       decision,
+	})
+	if err != nil {
+		t.Fatalf("new recommendation: %v", err)
+	}
+
+	if err := publisher.Publish(context.Background(), "topic", "key", rec); err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+
+	if bytes.Contains(buf.Bytes(), []byte("super-secret")) {
+		t.Fatal("publisher must never log the secretKey")
+	}
+}

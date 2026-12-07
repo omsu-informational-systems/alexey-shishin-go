@@ -4,29 +4,31 @@ import (
 	"bytes"
 	"encoding/json"
 	"log/slog"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/events"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/strategy"
 )
 
-var stateKey = strategy.SeriesKey{RunID: "run-1", Ticker: "SBER"}
+var stateKey = market.SeriesKey{RunID: "run-1", Ticker: "SBER"}
 
 type stateOp struct {
 	observe bool
-	candle  events.CandleClosedPayload
+	candle  market.Candle
 }
 
 func statePlan() []stateOp {
-	day1 := func(n int, phase string, price float64) events.CandleClosedPayload {
+	day1 := func(n int, phase string, price float64) market.Candle {
 		return buildCandle("run-1", "SBER", int64(n+1), minute(n), "2026-12-01", phase, price, 10, false)
 	}
-	day2 := func(n int, phase string, price float64) events.CandleClosedPayload {
+	day2 := func(n int, phase string, price float64) market.Candle {
 		return buildCandle("run-1", "SBER", int64(n+1), minute(24*60+n), "2026-12-02", phase, price, 10, false)
 	}
-	main := events.SessionPhaseMainSession
+	main := string(market.SessionPhaseMainSession)
+
 	return []stateOp{
 		{false, day1(0, main, 100)},
 		{false, day1(1, main, 100)},
@@ -42,7 +44,7 @@ func statePlan() []stateOp {
 		{false, day2(11, main, 95)},
 		{false, day2(12, main, 120)},
 		{false, day2(13, main, 118)},
-		{false, day2(14, events.SessionPhaseFlatten, 118)},
+		{false, day2(14, string(market.SessionPhaseFlatten), 118)},
 		{false, day2(15, main, 118)},
 	}
 }
@@ -54,17 +56,21 @@ func stateTestParams() Params {
 func applyOp(r *Reversion, op stateOp) (strategy.Decision, bool) {
 	if op.observe {
 		r.Observe(op.candle)
+
 		return strategy.Decision{}, false
 	}
-	return r.Decide(op.candle), true
+
+	return r.Advance(op.candle), true
 }
 
 func decisionJSON(t *testing.T, d strategy.Decision) string {
 	t.Helper()
+
 	raw, err := json.Marshal(d)
 	if err != nil {
 		t.Fatalf("marshal decision: %v", err)
 	}
+
 	return string(raw)
 }
 
@@ -78,20 +84,24 @@ func runContinuously(t *testing.T, plan []stateOp) continuousRun {
 	t.Helper()
 	r := newTestReversion(t, stateTestParams())
 	run := continuousRun{rules: map[string]bool{}}
+
 	for _, op := range plan {
 		decision, decided := applyOp(r, op)
 		if decided {
 			run.decisions = append(run.decisions, decisionJSON(t, decision))
-			run.rules[decision.Metadata["rule"].(string)] = true
+			run.rules[decision.Metadata()["rule"].(string)] = true
 		} else {
 			run.decisions = append(run.decisions, "")
 		}
+
 		snapshot, err := r.Snapshot(stateKey)
 		if err != nil {
 			t.Fatalf("snapshot: %v", err)
 		}
+
 		run.snapshots = append(run.snapshots, snapshot)
 	}
+
 	return run
 }
 
@@ -109,14 +119,14 @@ func TestRestoredReversionMatchesContinuousRunAtEveryCut(t *testing.T) {
 	plan := statePlan()
 	run := runContinuously(t, plan)
 
-	for cut := 0; cut < len(plan)-1; cut++ {
+	for cut := range len(plan) - 1 {
 		restored := newTestReversion(t, stateTestParams())
 		if err := restored.Restore(run.snapshots[cut]); err != nil {
 			t.Fatalf("cut %d: restore: %v", cut, err)
 		}
 
 		if !plan[cut].observe {
-			repeated := restored.Decide(plan[cut].candle)
+			repeated := restored.Advance(plan[cut].candle)
 			if got := decisionJSON(t, repeated); got != run.decisions[cut] {
 				t.Fatalf("cut %d: repeated last candle after restore differs\ngot:  %s\nwant: %s", cut, got, run.decisions[cut])
 			}
@@ -127,6 +137,7 @@ func TestRestoredReversionMatchesContinuousRunAtEveryCut(t *testing.T) {
 			if !decided {
 				continue
 			}
+
 			if got := decisionJSON(t, decision); got != run.decisions[next] {
 				t.Fatalf("cut %d, step %d: decision differs\ngot:  %s\nwant: %s", cut, next, got, run.decisions[next])
 			}
@@ -142,13 +153,16 @@ func TestSnapshotRestoreSnapshotRoundTripIsStable(t *testing.T) {
 		if err := restored.Restore(snapshot); err != nil {
 			t.Fatalf("cut %d: restore: %v", cut, err)
 		}
+
 		again, err := restored.Snapshot(stateKey)
 		if err != nil {
 			t.Fatalf("cut %d: snapshot: %v", cut, err)
 		}
-		if string(again.Data) != string(snapshot.Data) {
-			t.Fatalf("cut %d: snapshot changed after a restore round trip\nbefore: %s\nafter:  %s", cut, snapshot.Data, again.Data)
+
+		if !reflect.DeepEqual(again.State, snapshot.State) {
+			t.Fatalf("cut %d: snapshot changed after a restore round trip\nbefore: %+v\nafter:  %+v", cut, snapshot.State, again.State)
 		}
+
 		if again.Strategy != strategyName || again.Key != stateKey {
 			t.Fatalf("cut %d: unexpected snapshot header %+v", cut, again)
 		}
@@ -158,31 +172,26 @@ func TestSnapshotRestoreSnapshotRoundTripIsStable(t *testing.T) {
 func TestRestoreRejectsForeignStrategy(t *testing.T) {
 	r := newTestReversion(t, stateTestParams())
 
-	err := r.Restore(strategy.StateSnapshot{Key: stateKey, Strategy: "other", Data: json.RawMessage(`{}`)})
-
+	err := r.Restore(strategy.StateSnapshot{Key: stateKey, Strategy: "other", State: NewState(stateTestParams(), NewStateDay(false, "", time.Time{}, false, nil), 0, "", NoStateMemo())})
 	if err == nil {
 		t.Fatalf("expected an error for a foreign strategy")
 	}
 }
 
-func TestRestoreRejectsUnknownVersion(t *testing.T) {
+type foreignState struct{}
+
+func (foreignState) StrategyName() string { return strategyName }
+
+func TestRestoreRejectsWrongStateType(t *testing.T) {
+	t.Parallel()
+
 	r := newTestReversion(t, stateTestParams())
 
-	err := r.Restore(strategy.StateSnapshot{Key: stateKey, Strategy: strategyName, Data: json.RawMessage(`{"version":99}`)})
-
-	if err == nil || !strings.Contains(err.Error(), "version") {
-		t.Fatalf("expected an unsupported version error, got %v", err)
-	}
-}
-
-func TestRestoreRejectsMalformedData(t *testing.T) {
-	r := newTestReversion(t, stateTestParams())
-
-	err := r.Restore(strategy.StateSnapshot{Key: stateKey, Strategy: strategyName, Data: json.RawMessage(`{"version":`)})
-
+	err := r.Restore(strategy.StateSnapshot{Key: stateKey, Strategy: strategyName, State: foreignState{}})
 	if err == nil {
-		t.Fatalf("expected an error for malformed data")
+		t.Fatalf("expected an error for a wrong state type")
 	}
+
 	if _, snapshotErr := r.Snapshot(stateKey); snapshotErr == nil {
 		t.Fatalf("expected a failed restore to leave no series behind")
 	}
@@ -198,56 +207,62 @@ func TestSnapshotOfUnknownSeriesFails(t *testing.T) {
 
 func TestForgetDropsSeriesState(t *testing.T) {
 	r := newTestReversion(t, stateTestParams())
-	r.Decide(buildCandle("run-1", "SBER", 1, minute(0), "2026-12-01", events.SessionPhaseMainSession, 100, 10, false))
-	r.Decide(buildCandle("run-1", "SBER", 2, minute(1), "2026-12-01", events.SessionPhaseMainSession, 100, 10, false))
+	r.Advance(buildCandle("run-1", "SBER", 1, minute(0), "2026-12-01", string(market.SessionPhaseMainSession), 100, 10, false))
+	r.Advance(buildCandle("run-1", "SBER", 2, minute(1), "2026-12-01", string(market.SessionPhaseMainSession), 100, 10, false))
 
 	r.Forget(stateKey)
 
 	if _, err := r.Snapshot(stateKey); err == nil {
 		t.Fatalf("expected no state after Forget")
 	}
-	decision := r.Decide(buildCandle("run-1", "SBER", 3, minute(2), "2026-12-01", events.SessionPhaseMainSession, 100, 10, false))
-	if size := decision.Metadata["windowSize"]; size != 1 {
+
+	decision := r.Advance(buildCandle("run-1", "SBER", 3, minute(2), "2026-12-01", string(market.SessionPhaseMainSession), 100, 10, false))
+	if size := decision.Metadata()["windowSize"]; size != 1 {
 		t.Fatalf("expected a fresh window of size 1 after Forget, got %v", size)
 	}
 }
 
 func TestForgetKeepsOtherSeries(t *testing.T) {
 	r := newTestReversion(t, stateTestParams())
-	r.Decide(buildCandle("run-1", "SBER", 1, minute(0), "2026-12-01", events.SessionPhaseMainSession, 100, 10, false))
-	r.Decide(buildCandle("run-1", "GAZP", 1, minute(0), "2026-12-01", events.SessionPhaseMainSession, 100, 10, false))
+	r.Advance(buildCandle("run-1", "SBER", 1, minute(0), "2026-12-01", string(market.SessionPhaseMainSession), 100, 10, false))
+	r.Advance(buildCandle("run-1", "GAZP", 1, minute(0), "2026-12-01", string(market.SessionPhaseMainSession), 100, 10, false))
 
 	r.Forget(stateKey)
 
-	if _, err := r.Snapshot(strategy.SeriesKey{RunID: "run-1", Ticker: "GAZP"}); err != nil {
+	if _, err := r.Snapshot(market.SeriesKey{RunID: "run-1", Ticker: "GAZP"}); err != nil {
 		t.Fatalf("expected the other series to survive Forget: %v", err)
 	}
 }
 
 func TestRestoreCutsWindowToSmallerCurrentCapacityAndWarns(t *testing.T) {
 	wide := newTestReversion(t, Params{Window: 5, MinCandles: 2, EntryDeviation: 0.05, ExitDeviation: 0.01, EntryLots: 1, AllowShort: true})
-	for i := 0; i < 5; i++ {
-		wide.Decide(buildCandle("run-1", "SBER", int64(i+1), minute(i), "2026-12-01", events.SessionPhaseMainSession, 100, 10, false))
+	for i := range 5 {
+		wide.Advance(buildCandle("run-1", "SBER", int64(i+1), minute(i), "2026-12-01", string(market.SessionPhaseMainSession), 100, 10, false))
 	}
+
 	snapshot, err := wide.Snapshot(stateKey)
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
 
 	var logs bytes.Buffer
+
 	narrow := newTestReversion(t, stateTestParams())
+
 	narrow.Logger = slog.New(slog.NewTextHandler(&logs, nil))
 	if err := narrow.Restore(snapshot); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
 
-	decision := narrow.Decide(buildCandle("run-1", "SBER", 6, minute(5), "2026-12-01", events.SessionPhaseMainSession, 100, 10, false))
-	if size := decision.Metadata["windowSize"]; size != 3 {
+	decision := narrow.Advance(buildCandle("run-1", "SBER", 6, minute(5), "2026-12-01", string(market.SessionPhaseMainSession), 100, 10, false))
+	if size := decision.Metadata()["windowSize"]; size != 3 {
 		t.Fatalf("expected the window cut to capacity 3, got %v", size)
 	}
-	if from, ok := decision.Metadata["windowFrom"].(time.Time); !ok || !from.Equal(minute(3)) {
-		t.Fatalf("expected the window to start at the 4th candle, got %v", decision.Metadata["windowFrom"])
+
+	if from, ok := decision.Metadata()["windowFrom"].(time.Time); !ok || !from.Equal(minute(3)) {
+		t.Fatalf("expected the window to start at the 4th candle, got %v", decision.Metadata()["windowFrom"])
 	}
+
 	if !strings.Contains(logs.String(), "level=WARN") || !strings.Contains(logs.String(), "params differ") {
 		t.Fatalf("expected a warn about changed params, got %q", logs.String())
 	}
@@ -255,14 +270,17 @@ func TestRestoreCutsWindowToSmallerCurrentCapacityAndWarns(t *testing.T) {
 
 func TestRestoreWithSameParamsDoesNotWarn(t *testing.T) {
 	source := newTestReversion(t, stateTestParams())
-	source.Decide(buildCandle("run-1", "SBER", 1, minute(0), "2026-12-01", events.SessionPhaseMainSession, 100, 10, false))
+	source.Advance(buildCandle("run-1", "SBER", 1, minute(0), "2026-12-01", string(market.SessionPhaseMainSession), 100, 10, false))
+
 	snapshot, err := source.Snapshot(stateKey)
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
 
 	var logs bytes.Buffer
+
 	target := newTestReversion(t, stateTestParams())
+
 	target.Logger = slog.New(slog.NewTextHandler(&logs, nil))
 	if err := target.Restore(snapshot); err != nil {
 		t.Fatalf("restore: %v", err)

@@ -28,6 +28,7 @@ func NewDialer(creds Credentials) (*kafka.Dialer, error) {
 	if err != nil {
 		return nil, ErrInvalidCredentials
 	}
+
 	return &kafka.Dialer{
 		Timeout:       defaultDialTimeout,
 		DualStack:     true,
@@ -41,6 +42,7 @@ func NewTransport(creds Credentials) (*kafka.Transport, error) {
 	if err != nil {
 		return nil, ErrInvalidCredentials
 	}
+
 	return &kafka.Transport{
 		TLS:  &tls.Config{},
 		SASL: mechanism,

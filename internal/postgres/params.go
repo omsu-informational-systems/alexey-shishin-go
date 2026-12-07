@@ -35,6 +35,7 @@ func (p Params) DSN() string {
 		query.Set("sslmode", p.SSLMode)
 		dsn.RawQuery = query.Encode()
 	}
+
 	return dsn.String()
 }
 
@@ -46,10 +47,12 @@ func (p Params) redact(err error) error {
 	if err == nil || p.Password == "" {
 		return err
 	}
+
 	message := err.Error()
 	for _, secret := range []string{p.Password, url.QueryEscape(p.Password), url.PathEscape(p.Password)} {
 		message = strings.ReplaceAll(message, secret, redactedPassword)
 	}
+
 	return redactedError{message: message, cause: err}
 }
 

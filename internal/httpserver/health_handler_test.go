@@ -1,6 +1,7 @@
 package httpserver
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -13,7 +14,7 @@ func TestHealthHandlerReturnsOKWithoutAuthorization(t *testing.T) {
 	registry := health.NewRegistry()
 	srv := New(":0", "vwap-reversion", "0.1.0", registry)
 
-	req := httptest.NewRequest(http.MethodGet, "/health", nil)
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/health", http.NoBody)
 	rec := httptest.NewRecorder()
 
 	srv.Handler.ServeHTTP(rec, req)
@@ -40,12 +41,15 @@ func TestHealthHandlerReturnsOKWithoutAuthorization(t *testing.T) {
 	if body.Status != string(health.StatusUP) {
 		t.Fatalf("expected status %q, got %q", health.StatusUP, body.Status)
 	}
+
 	if body.Service != "vwap-reversion" {
 		t.Fatalf("expected service %q, got %q", "vwap-reversion", body.Service)
 	}
+
 	if body.Version != "0.1.0" {
 		t.Fatalf("expected version %q, got %q", "0.1.0", body.Version)
 	}
+
 	if body.Components == nil || len(body.Components) != 0 {
 		t.Fatalf("expected empty components object, got %v", body.Components)
 	}

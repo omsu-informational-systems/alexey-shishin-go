@@ -7,7 +7,7 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/events"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/retry"
 )
 
@@ -17,7 +17,7 @@ const (
 )
 
 type candleHandler interface {
-	HandleCandle(ctx context.Context, env events.Envelope, payload events.CandleClosedPayload) error
+	HandleCandle(ctx context.Context, cc market.CandleClosed) error
 }
 
 type RetryingHandler struct {
@@ -31,6 +31,7 @@ func (h *RetryingHandler) log() *slog.Logger {
 	if h.Logger != nil {
 		return h.Logger
 	}
+
 	return slog.Default()
 }
 
@@ -38,21 +39,23 @@ func (h *RetryingHandler) sleepFor(ctx context.Context, d time.Duration) error {
 	if h.sleep != nil {
 		return h.sleep(ctx, d)
 	}
+
 	return retry.SleepOrDone(ctx, d)
 }
 
-func (h *RetryingHandler) HandleCandle(ctx context.Context, env events.Envelope, payload events.CandleClosedPayload) error {
+func (h *RetryingHandler) HandleCandle(ctx context.Context, cc market.CandleClosed) error {
 	for attempt := 1; ; attempt++ {
-		err := h.Next.HandleCandle(ctx, env, payload)
+		err := h.Next.HandleCandle(ctx, cc)
 		if err == nil || !errors.Is(err, ErrUnavailable) {
 			return err
 		}
 
+		candle := cc.Candle()
 		h.log().Warn("storage unavailable, retrying candle",
-			"eventId", env.EventID,
-			"runId", payload.RunID,
-			"ticker", payload.Instrument.Ticker,
-			"sequenceNumber", payload.SequenceNumber,
+			"eventId", cc.EventID(),
+			"runId", candle.RunID(),
+			"ticker", candle.Instrument().Ticker,
+			"sequenceNumber", candle.SequenceNumber(),
 			"attempt", attempt,
 			"error", err.Error(),
 		)

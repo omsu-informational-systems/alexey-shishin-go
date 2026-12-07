@@ -4,24 +4,27 @@ import (
 	"context"
 	"log/slog"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/events"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
 )
 
 type LogHandler struct {
 	Logger *slog.Logger
 }
 
-func (h LogHandler) HandleCandle(_ context.Context, env events.Envelope, payload events.CandleClosedPayload) error {
+func (h LogHandler) HandleCandle(_ context.Context, cc market.CandleClosed) error {
 	logger := h.Logger
 	if logger == nil {
 		logger = slog.Default()
 	}
+
+	candle := cc.Candle()
 	logger.Info("candle closed",
-		"eventId", env.EventID,
-		"correlationId", env.CorrelationID,
-		"runId", payload.RunID,
-		"ticker", payload.Instrument.Ticker,
-		"sequenceNumber", payload.SequenceNumber,
+		"eventId", cc.EventID(),
+		"correlationId", cc.CorrelationID(),
+		"runId", candle.RunID(),
+		"ticker", candle.Instrument().Ticker,
+		"sequenceNumber", candle.SequenceNumber(),
 	)
+
 	return nil
 }

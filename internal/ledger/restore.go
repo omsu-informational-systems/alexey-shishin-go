@@ -40,6 +40,7 @@ func (r *Restorer) log() *slog.Logger {
 	if r.Logger != nil {
 		return r.Logger
 	}
+
 	return slog.Default()
 }
 
@@ -50,17 +51,21 @@ func (r *Restorer) Restore(ctx context.Context) error {
 	}
 
 	restored, skipped := 0, 0
+
 	for _, record := range records {
-		snapshot := strategy.StateSnapshot{Key: record.Key, Strategy: record.Strategy, Data: record.State}
+		snapshot := strategy.StateSnapshot{Key: record.Key, Strategy: record.Strategy, State: record.State}
 		if err := r.State.Restore(snapshot); err != nil {
 			skipped++
+
 			r.log().Warn("strategy state record skipped",
 				"runId", record.Key.RunID,
 				"ticker", record.Key.Ticker,
 				"error", err.Error(),
 			)
+
 			continue
 		}
+
 		restored++
 	}
 
@@ -70,6 +75,7 @@ func (r *Restorer) Restore(ctx context.Context) error {
 	}
 
 	var lastProcessed any
+
 	if found {
 		r.Sequence.RestoreLastProcessedSequenceNumber(last)
 		lastProcessed = last
@@ -80,5 +86,6 @@ func (r *Restorer) Restore(ctx context.Context) error {
 		"skipped", skipped,
 		"lastProcessedSequenceNumber", lastProcessed,
 	)
+
 	return nil
 }

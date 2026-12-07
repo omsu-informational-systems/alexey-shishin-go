@@ -20,13 +20,16 @@ var expectedMigrationFiles = []string{
 
 func TestEmbeddedMigrationsListEveryVersionAsUpDownPair(t *testing.T) {
 	var got []string
+
 	err := fs.WalkDir(migrationsFS, ".", func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
+
 		if !entry.IsDir() {
 			got = append(got, path)
 		}
+
 		return nil
 	})
 	if err != nil {
@@ -40,11 +43,13 @@ func TestEmbeddedMigrationsListEveryVersionAsUpDownPair(t *testing.T) {
 
 func TestEmbeddedMigrationsHaveNoComments(t *testing.T) {
 	comment := regexp.MustCompile(`--|/\*`)
+
 	for _, name := range expectedMigrationFiles {
 		raw, err := migrationsFS.ReadFile(name)
 		if err != nil {
 			t.Fatalf("read %s: %v", name, err)
 		}
+
 		if comment.Match(raw) {
 			t.Fatalf("%s contains a comment", name)
 		}
@@ -62,6 +67,7 @@ func TestEveryDownMigrationDropsItsOwnTable(t *testing.T) {
 		if err != nil {
 			t.Fatalf("read %s: %v", name, err)
 		}
+
 		if !strings.Contains(string(raw), "drop table if exists "+table+";") {
 			t.Fatalf("%s must drop %s, got %q", name, table, raw)
 		}
@@ -73,6 +79,7 @@ func TestProcessedAtIndexMigrationCreatesAndDropsItsIndex(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read up migration: %v", err)
 	}
+
 	if !strings.Contains(string(up), "create index candles_processed_at_idx on candles (processed_at desc);") {
 		t.Fatalf("expected the up migration to create candles_processed_at_idx, got %q", up)
 	}
@@ -81,6 +88,7 @@ func TestProcessedAtIndexMigrationCreatesAndDropsItsIndex(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read down migration: %v", err)
 	}
+
 	if !strings.Contains(string(down), "drop index candles_processed_at_idx;") {
 		t.Fatalf("expected the down migration to drop candles_processed_at_idx, got %q", down)
 	}

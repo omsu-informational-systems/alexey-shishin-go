@@ -21,6 +21,7 @@ func TestParamsValidateAcceptsDefaults(t *testing.T) {
 
 func TestParamsValidateRejectsWindowBelow2(t *testing.T) {
 	p := validParams()
+
 	p.Window = 1
 	if err := p.Validate(); err == nil {
 		t.Fatalf("expected an error for Window < 2")
@@ -29,6 +30,7 @@ func TestParamsValidateRejectsWindowBelow2(t *testing.T) {
 
 func TestParamsValidateRejectsMinCandlesBelow2(t *testing.T) {
 	p := validParams()
+
 	p.MinCandles = 1
 	if err := p.Validate(); err == nil {
 		t.Fatalf("expected an error for MinCandles < 2")
@@ -37,6 +39,7 @@ func TestParamsValidateRejectsMinCandlesBelow2(t *testing.T) {
 
 func TestParamsValidateRejectsMinCandlesAboveWindow(t *testing.T) {
 	p := validParams()
+
 	p.MinCandles = p.Window + 1
 	if err := p.Validate(); err == nil {
 		t.Fatalf("expected an error for MinCandles > Window")
@@ -45,6 +48,7 @@ func TestParamsValidateRejectsMinCandlesAboveWindow(t *testing.T) {
 
 func TestParamsValidateRejectsNonPositiveEntryDeviation(t *testing.T) {
 	p := validParams()
+
 	p.EntryDeviation = 0
 	if err := p.Validate(); err == nil {
 		t.Fatalf("expected an error for EntryDeviation <= 0")
@@ -53,6 +57,7 @@ func TestParamsValidateRejectsNonPositiveEntryDeviation(t *testing.T) {
 
 func TestParamsValidateRejectsNegativeExitDeviation(t *testing.T) {
 	p := validParams()
+
 	p.ExitDeviation = -0.001
 	if err := p.Validate(); err == nil {
 		t.Fatalf("expected an error for negative ExitDeviation")
@@ -61,6 +66,7 @@ func TestParamsValidateRejectsNegativeExitDeviation(t *testing.T) {
 
 func TestParamsValidateRejectsExitDeviationGreaterOrEqualEntry(t *testing.T) {
 	p := validParams()
+
 	p.ExitDeviation = p.EntryDeviation
 	if err := p.Validate(); err == nil {
 		t.Fatalf("expected an error for ExitDeviation >= EntryDeviation")
@@ -69,6 +75,7 @@ func TestParamsValidateRejectsExitDeviationGreaterOrEqualEntry(t *testing.T) {
 
 func TestParamsValidateRejectsEntryLotsBelow1(t *testing.T) {
 	p := validParams()
+
 	p.EntryLots = 0
 	if err := p.Validate(); err == nil {
 		t.Fatalf("expected an error for EntryLots < 1")

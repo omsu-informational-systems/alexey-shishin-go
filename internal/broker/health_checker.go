@@ -22,6 +22,7 @@ type LivenessChecker struct {
 func NewLivenessChecker(name string) *LivenessChecker {
 	c := &LivenessChecker{name: name}
 	c.state.Store(livenessState{})
+
 	return c
 }
 
@@ -38,8 +39,10 @@ func (c *LivenessChecker) Check(ctx context.Context) (health.Status, string) {
 	if !s.recorded {
 		return health.StatusUNKNOWN, ""
 	}
+
 	if s.err != nil {
 		return health.StatusDOWN, unavailableDetails
 	}
+
 	return health.StatusUP, ""
 }

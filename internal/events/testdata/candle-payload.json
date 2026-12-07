@@ -1,0 +1,21 @@
+{
+  "runId": "run-golden",
+  "groupId": "group-golden",
+  "instrument": {
+    "ticker": "GOLD",
+    "figi": "FIGI000GOLD",
+    "currency": "RUB",
+    "lotSize": 10
+  },
+  "timeframe": "1m",
+  "sequenceNumber": 42,
+  "candleTime": "2026-12-01T10:00:00Z",
+  "tradingDate": "2026-12-01",
+  "sessionPhase": "MAIN_SESSION",
+  "open": "100",
+  "high": "101",
+  "low": "99",
+  "close": "100.5",
+  "volume": 1000,
+  "isWarmup": false
+}

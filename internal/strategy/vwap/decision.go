@@ -5,11 +5,12 @@ import (
 	"math"
 	"time"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/events"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/strategy"
 )
 
 const strategyName = "vwap-reversion"
+
+func StrategyName() string { return strategyName }
 
 const (
 	ruleDegradedInput      = "DEGRADED_INPUT"
@@ -62,10 +63,9 @@ type decisionContext struct {
 	isWarmup       bool
 }
 
-func (c decisionContext) baseMetadata() map[string]any {
+func (c *decisionContext) baseDiagnostics() map[string]any {
 	m := map[string]any{
 		"strategy":       strategyName,
-		"rule":           c.rule,
 		"warmup":         c.isWarmup || c.windowLen < c.minCandles,
 		"windowSize":     c.windowLen,
 		"minCandles":     c.minCandles,
@@ -78,54 +78,86 @@ func (c decisionContext) baseMetadata() map[string]any {
 	if c.hasWindowFrom {
 		m["windowFrom"] = c.windowFrom
 	}
+
 	return m
 }
 
+func diagnosticsOf(values map[string]any) strategy.Diagnostics {
+	d, err := strategy.NewDiagnostics(values)
+	if err != nil {
+		panic(err)
+	}
+
+	return d
+}
+
+func mustHold(dataQuality strategy.DataQuality, reason, rule string, values map[string]any) strategy.Decision {
+	d, err := strategy.NewHold(dataQuality, reason, strategy.Rule(rule), diagnosticsOf(values))
+	if err != nil {
+		panic(err)
+	}
+
+	return d
+}
+
+func mustEntry(
+	signal strategy.Signal, confidence float64, quantity int, reason, rule string, values map[string]any,
+) strategy.Decision {
+	d, err := strategy.NewEntry(signal, confidence, quantity, reason, strategy.Rule(rule), diagnosticsOf(values))
+	if err != nil {
+		panic(err)
+	}
+
+	return d
+}
+
+func mustClose(
+	signal strategy.Signal, confidence float64, quantity int, reason, rule string, values map[string]any,
+) strategy.Decision {
+	d, err := strategy.NewClose(signal, confidence, quantity, reason, strategy.Rule(rule), diagnosticsOf(values))
+	if err != nil {
+		panic(err)
+	}
+
+	return d
+}
+
 func degradedDecision(rule, reason string) strategy.Decision {
-	return strategy.Decision{
-		Signal:            events.SignalHold,
-		Confidence:        0,
-		SuggestedQuantity: 0,
-		DataQuality:       events.DataQualityDegraded,
-		Reason:            reason,
-		Metadata: map[string]any{
-			"strategy": strategyName,
-			"rule":     rule,
-		},
-	}
+	return mustHold(strategy.DataQualityDegraded, reason, rule, map[string]any{"strategy": strategyName})
 }
 
-func holdDecision(ctx decisionContext, reason string, positionAfter int) strategy.Decision {
-	m := ctx.baseMetadata()
+func holdDecision(ctx *decisionContext, reason string, positionAfter int) strategy.Decision {
+	m := ctx.baseDiagnostics()
 	m["positionAfter"] = positionAfter
-	return strategy.Decision{
-		Signal:            events.SignalHold,
-		Confidence:        0,
-		SuggestedQuantity: 0,
-		DataQuality:       events.DataQualityOK,
-		Reason:            reason,
-		Metadata:          m,
-	}
+
+	return mustHold(strategy.DataQualityOK, reason, ctx.rule, m)
 }
 
-func closeDecision(ctx decisionContext, signal string, quantity int, reason string) strategy.Decision {
-	m := ctx.baseMetadata()
+func closeDecision(ctx *decisionContext, signal strategy.Signal, quantity int, reason string) strategy.Decision {
+	m := ctx.baseDiagnostics()
 	m["positionAfter"] = 0
-	m[events.MetadataKeyPositionEffect] = events.PositionEffectClose
-	m[events.MetadataKeyTargetPosition] = 0
-	return strategy.Decision{
-		Signal:            signal,
-		Confidence:        1,
-		SuggestedQuantity: quantity,
-		DataQuality:       events.DataQualityOK,
-		Reason:            reason,
-		Metadata:          m,
-	}
+
+	return mustClose(signal, 1, quantity, reason, ctx.rule, m)
 }
 
-func entryDecision(ctx decisionContext, signal string, lots int, positionAfter int, vwapValue, closePrice, deviation, entryThreshold, exitThreshold float64) strategy.Decision {
+type entryDecisionParams struct {
+	signal         strategy.Signal
+	lots           int
+	positionAfter  int
+	vwapValue      float64
+	closePrice     float64
+	deviation      float64
+	entryThreshold float64
+	exitThreshold  float64
+}
+
+func entryDecision(ctx *decisionContext, p entryDecisionParams) strategy.Decision {
+	signal, lots, positionAfter := p.signal, p.lots, p.positionAfter
+	vwapValue, closePrice, deviation := p.vwapValue, p.closePrice, p.deviation
+	entryThreshold, exitThreshold := p.entryThreshold, p.exitThreshold
+
 	confidence := clamp01(math.Abs(deviation) / (entryConfidenceMultiplier * entryThreshold))
-	m := ctx.baseMetadata()
+	m := ctx.baseDiagnostics()
 	m["positionAfter"] = positionAfter
 	m["vwap"] = round6(vwapValue)
 	m["close"] = round6(closePrice)
@@ -136,26 +168,24 @@ func entryDecision(ctx decisionContext, signal string, lots int, positionAfter i
 		"вход %s: close=%.6f, vwap=%.6f, отклонение=%.6f превышает порог входа %.6f, фаза=%s, дата=%s",
 		signal, round6(closePrice), round6(vwapValue), round6(deviation), round6(entryThreshold), ctx.sessionPhase, ctx.tradingDate,
 	)
-	return strategy.Decision{
-		Signal:            signal,
-		Confidence:        confidence,
-		SuggestedQuantity: lots,
-		DataQuality:       events.DataQualityOK,
-		Reason:            reason,
-		Metadata:          m,
-	}
+
+	return mustEntry(signal, confidence, lots, reason, ctx.rule, m)
 }
 
-func exitReversionDecision(ctx decisionContext, signal string, quantity int, vwapValue, closePrice, deviation, exitThreshold, entryThreshold float64) strategy.Decision {
+func exitReversionDecision(
+	ctx *decisionContext,
+	signal strategy.Signal,
+	quantity int,
+	vwapValue, closePrice, deviation, exitThreshold, entryThreshold float64,
+) strategy.Decision {
 	a := -deviation
 	if ctx.positionBefore < 0 {
 		a = deviation
 	}
+
 	confidence := clamp01(1 - a/entryThreshold)
-	m := ctx.baseMetadata()
+	m := ctx.baseDiagnostics()
 	m["positionAfter"] = 0
-	m[events.MetadataKeyPositionEffect] = events.PositionEffectClose
-	m[events.MetadataKeyTargetPosition] = 0
 	m["vwap"] = round6(vwapValue)
 	m["close"] = round6(closePrice)
 	m["deviation"] = round6(deviation)
@@ -164,12 +194,6 @@ func exitReversionDecision(ctx decisionContext, signal string, quantity int, vwa
 		"возврат к vwap: close=%.6f, vwap=%.6f, отклонение=%.6f вернулось за порог выхода %.6f, фаза=%s, дата=%s",
 		round6(closePrice), round6(vwapValue), round6(deviation), round6(exitThreshold), ctx.sessionPhase, ctx.tradingDate,
 	)
-	return strategy.Decision{
-		Signal:            signal,
-		Confidence:        confidence,
-		SuggestedQuantity: quantity,
-		DataQuality:       events.DataQualityOK,
-		Reason:            reason,
-		Metadata:          m,
-	}
+
+	return mustClose(signal, confidence, quantity, reason, ctx.rule, m)
 }

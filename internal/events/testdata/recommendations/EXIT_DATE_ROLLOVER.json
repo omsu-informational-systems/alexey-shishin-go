@@ -1,0 +1,23 @@
+{
+  "Signal": "SELL",
+  "Confidence": 1,
+  "SuggestedQuantity": 2,
+  "DataQuality": "OK",
+  "Reason": "принудительное закрытие позиции LONG (2 лотов): фаза=MAIN_SESSION, дата=2026-12-02, правило=EXIT_DATE_ROLLOVER",
+  "Metadata": {
+    "candleTime": "2026-12-01T10:02:00Z",
+    "minCandles": 2,
+    "position": 2,
+    "positionAfter": 0,
+    "positionEffect": "CLOSE",
+    "rule": "EXIT_DATE_ROLLOVER",
+    "sessionPhase": "MAIN_SESSION",
+    "strategy": "vwap-reversion",
+    "targetPosition": 0,
+    "tradingDate": "2026-12-02",
+    "warmup": true,
+    "windowCapacity": 3,
+    "windowFrom": "2026-12-01T10:02:00Z",
+    "windowSize": 1
+  }
+}

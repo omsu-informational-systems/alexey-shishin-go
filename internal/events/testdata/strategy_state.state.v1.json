@@ -1,0 +1,69 @@
+{
+  "day": {
+    "bars": [
+      {
+        "candleTime": "2026-12-01T10:03:00Z",
+        "close": 65,
+        "typicalPrice": 65,
+        "volume": 1
+      },
+      {
+        "candleTime": "2026-12-01T10:04:00Z",
+        "close": 70,
+        "typicalPrice": 70,
+        "volume": 1
+      },
+      {
+        "candleTime": "2026-12-01T10:05:00Z",
+        "close": 100,
+        "typicalPrice": 100,
+        "volume": 1
+      }
+    ],
+    "hasLastCandle": true,
+    "initialized": true,
+    "lastCandleTime": "2026-12-01T10:05:00Z",
+    "tradingDate": "2026-12-01"
+  },
+  "memo": {
+    "candleTime": "2026-12-01T10:05:00Z",
+    "decision": {
+      "confidence": 0.6914893617021278,
+      "dataQuality": "OK",
+      "metadata": {
+        "candleTime": "2026-12-01T10:05:00Z",
+        "close": 100,
+        "deviation": 0.276596,
+        "entryThreshold": 0.2,
+        "exitThreshold": 0.1,
+        "minCandles": 2,
+        "position": 0,
+        "positionAfter": -2,
+        "rule": "ENTRY_SELL",
+        "sessionPhase": "MAIN_SESSION",
+        "strategy": "vwap-reversion",
+        "tradingDate": "2026-12-01",
+        "vwap": 78.333333,
+        "warmup": false,
+        "windowCapacity": 3,
+        "windowFrom": "2026-12-01T10:03:00Z",
+        "windowSize": 3
+      },
+      "reason": "вход SELL: close=100.000000, vwap=78.333333, отклонение=0.276596 превышает порог входа 0.200000, фаза=MAIN_SESSION, дата=2026-12-01",
+      "signal": "SELL",
+      "suggestedQuantity": 2
+    }
+  },
+  "params": {
+    "allowShort": true,
+    "entryDeviation": 0.2,
+    "entryLots": 2,
+    "exitDeviation": 0.1,
+    "minCandles": 2,
+    "window": 3
+  },
+  "position": -2,
+  "positionDate": "2026-12-01",
+  "version": 1,
+  "windowCapacity": 3
+}

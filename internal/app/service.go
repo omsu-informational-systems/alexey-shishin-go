@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"sync"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/events"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/registration"
 )
 
@@ -35,6 +34,7 @@ func (s *Service) log() *slog.Logger {
 	if s.Logger != nil {
 		return s.Logger
 	}
+
 	return slog.Default()
 }
 
@@ -44,11 +44,13 @@ func (s *Service) Run(ctx context.Context) {
 		if ctx.Err() == nil {
 			s.log().Error("registration flow failed", "error", err.Error())
 		}
+
 		return
 	}
 
-	if result.Status != events.RegistrationStatusRegistered {
+	if result.Status != registration.StatusRegistered {
 		s.log().Error("registration rejected by platform", "reason", result.Reason)
+
 		return
 	}
 
@@ -57,8 +59,10 @@ func (s *Service) Run(ctx context.Context) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+
 			r.Run(ctx)
 		}()
 	}
+
 	wg.Wait()
 }

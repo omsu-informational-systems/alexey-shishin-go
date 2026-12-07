@@ -13,6 +13,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/omsu-informational-systems/alexey-shishin/internal/ledger"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/ledger/storecontract"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/postgres"
 )
 
@@ -54,6 +56,12 @@ func Create(t *testing.T) postgres.Params {
 func New(t *testing.T) *Database {
 	t.Helper()
 
+	return NewWithCodecs(t, ledger.StateCodecRegistry{"vwap-reversion": storecontract.RawCodec{}})
+}
+
+func NewWithCodecs(t *testing.T, codecs ledger.StateCodecRegistry) *Database {
+	t.Helper()
+
 	params := Create(t)
 	if err := postgres.Migrate(params); err != nil {
 		t.Fatalf("migrate: %v", err)
@@ -61,21 +69,25 @@ func New(t *testing.T) *Database {
 
 	ctx, cancel := context.WithTimeout(context.Background(), adminTimeout)
 	defer cancel()
+
 	db, err := postgres.Open(ctx, params)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
+
 	t.Cleanup(db.Close)
 
-	return &Database{Params: params, DB: db, Store: postgres.NewStore(db)}
+	return &Database{Params: params, DB: db, Store: postgres.NewStore(db, codecs)}
 }
 
 func randomSuffix(t *testing.T) string {
 	t.Helper()
+
 	raw := make([]byte, 6)
 	if _, err := rand.Read(raw); err != nil {
 		t.Fatalf("random suffix: %v", err)
 	}
+
 	return hex.EncodeToString(raw)
 }
 
@@ -83,13 +95,16 @@ func paramsFor(t *testing.T, admin *url.URL, database string) postgres.Params {
 	t.Helper()
 
 	port := defaultPort
+
 	if raw := admin.Port(); raw != "" {
 		parsed, err := strconv.Atoi(raw)
 		if err != nil {
 			t.Fatalf("parse port in %s: %v", dsnEnv, err)
 		}
+
 		port = parsed
 	}
+
 	password, _ := admin.User.Password()
 
 	return postgres.Params{

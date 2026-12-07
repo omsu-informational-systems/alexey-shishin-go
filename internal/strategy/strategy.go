@@ -3,20 +3,11 @@ package strategy
 import (
 	"time"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/events"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
 )
 
-type Decision struct {
-	Signal            string
-	Confidence        float64
-	SuggestedQuantity int
-	DataQuality       string
-	Reason            string
-	Metadata          map[string]any
-}
-
 type Strategy interface {
-	Decide(candle events.CandleClosedPayload) Decision
+	Advance(candle market.Candle) Decision
 }
 
 type Clock interface {

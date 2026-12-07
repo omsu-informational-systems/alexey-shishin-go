@@ -1,0 +1,10 @@
+{
+  "Signal": "HOLD",
+  "Confidence": 0,
+  "SuggestedQuantity": 0,
+  "DataQuality": "DEGRADED",
+  "Reason": "решение стратегии нарушает контракт (неизвестный signal \"WEIRD\"), заменено на HOLD",
+  "Metadata": {
+    "rule": "CONTRACT_VIOLATION"
+  }
+}

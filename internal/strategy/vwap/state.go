@@ -1,164 +1,158 @@
 package vwap
 
 import (
-	"encoding/json"
 	"fmt"
 	"time"
 
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/strategy"
 )
 
-const stateVersion = 1
-
-type paramsDocument struct {
-	Window         int     `json:"window"`
-	MinCandles     int     `json:"minCandles"`
-	EntryDeviation float64 `json:"entryDeviation"`
-	ExitDeviation  float64 `json:"exitDeviation"`
-	EntryLots      int     `json:"entryLots"`
-	AllowShort     bool    `json:"allowShort"`
+type StateBar struct {
+	candleTime   time.Time
+	typicalPrice float64
+	close        float64
+	volume       float64
 }
 
-type barDocument struct {
-	CandleTime   time.Time `json:"candleTime"`
-	TypicalPrice float64   `json:"typicalPrice"`
-	Close        float64   `json:"close"`
-	Volume       float64   `json:"volume"`
+func NewStateBar(candleTime time.Time, typicalPrice, closePrice, volume float64) StateBar {
+	return StateBar{candleTime: candleTime, typicalPrice: typicalPrice, close: closePrice, volume: volume}
 }
 
-type dayDocument struct {
-	Initialized    bool          `json:"initialized"`
-	TradingDate    string        `json:"tradingDate"`
-	LastCandleTime time.Time     `json:"lastCandleTime"`
-	HasLastCandle  bool          `json:"hasLastCandle"`
-	Bars           []barDocument `json:"bars"`
+func (b StateBar) CandleTime() time.Time { return b.candleTime }
+func (b StateBar) TypicalPrice() float64 { return b.typicalPrice }
+func (b StateBar) Close() float64        { return b.close }
+func (b StateBar) Volume() float64       { return b.volume }
+
+type StateDay struct {
+	initialized    bool
+	tradingDate    string
+	lastCandleTime time.Time
+	hasLastCandle  bool
+	bars           []StateBar
 }
 
-type decisionDocument struct {
-	Signal            string         `json:"signal"`
-	Confidence        float64        `json:"confidence"`
-	SuggestedQuantity int            `json:"suggestedQuantity"`
-	DataQuality       string         `json:"dataQuality"`
-	Reason            string         `json:"reason"`
-	Metadata          map[string]any `json:"metadata"`
-}
-
-type memoDocument struct {
-	CandleTime time.Time        `json:"candleTime"`
-	Decision   decisionDocument `json:"decision"`
-}
-
-type seriesDocument struct {
-	Version        int            `json:"version"`
-	WindowCapacity int            `json:"windowCapacity"`
-	Params         paramsDocument `json:"params"`
-	Day            dayDocument    `json:"day"`
-	Position       int            `json:"position"`
-	PositionDate   string         `json:"positionDate"`
-	Memo           *memoDocument  `json:"memo,omitempty"`
-}
-
-func (p Params) document() paramsDocument {
-	return paramsDocument{
-		Window:         p.Window,
-		MinCandles:     p.MinCandles,
-		EntryDeviation: p.EntryDeviation,
-		ExitDeviation:  p.ExitDeviation,
-		EntryLots:      p.EntryLots,
-		AllowShort:     p.AllowShort,
+func NewStateDay(
+	initialized bool,
+	tradingDate string,
+	lastCandleTime time.Time,
+	hasLastCandle bool,
+	bars []StateBar,
+) StateDay {
+	return StateDay{
+		initialized:    initialized,
+		tradingDate:    tradingDate,
+		lastCandleTime: lastCandleTime,
+		hasLastCandle:  hasLastCandle,
+		bars:           bars,
 	}
 }
 
-func (r *Reversion) documentOf(s *series) seriesDocument {
-	doc := seriesDocument{
-		Version:        stateVersion,
-		WindowCapacity: r.params.Window,
-		Params:         r.params.document(),
-		Day: dayDocument{
-			Initialized:    s.day.initialized,
-			TradingDate:    s.day.tradingDate,
-			LastCandleTime: s.day.lastCandleTime,
-			HasLastCandle:  s.day.hasLastCandle,
-			Bars:           barDocuments(s.day.win),
-		},
-		Position:     s.position,
-		PositionDate: s.positionDate,
-	}
-	if s.memo.has {
-		doc.Memo = &memoDocument{
-			CandleTime: s.memo.candleTime,
-			Decision: decisionDocument{
-				Signal:            s.memo.decision.Signal,
-				Confidence:        s.memo.decision.Confidence,
-				SuggestedQuantity: s.memo.decision.SuggestedQuantity,
-				DataQuality:       s.memo.decision.DataQuality,
-				Reason:            s.memo.decision.Reason,
-				Metadata:          s.memo.decision.Metadata,
-			},
-		}
-	}
-	return doc
+func (d StateDay) Initialized() bool         { return d.initialized }
+func (d StateDay) TradingDate() string       { return d.tradingDate }
+func (d StateDay) LastCandleTime() time.Time { return d.lastCandleTime }
+func (d StateDay) HasLastCandle() bool       { return d.hasLastCandle }
+func (d StateDay) Bars() []StateBar          { return d.bars }
+
+type StateMemo struct {
+	has        bool
+	candleTime time.Time
+	decision   strategy.Decision
 }
 
-func barDocuments(w *window) []barDocument {
+func NewStateMemo(candleTime time.Time, decision strategy.Decision) StateMemo {
+	return StateMemo{has: true, candleTime: candleTime, decision: decision}
+}
+
+func NoStateMemo() StateMemo { return StateMemo{} }
+
+func (m StateMemo) Has() bool                   { return m.has }
+func (m StateMemo) CandleTime() time.Time       { return m.candleTime }
+func (m StateMemo) Decision() strategy.Decision { return m.decision }
+
+type State struct {
+	params       Params
+	day          StateDay
+	position     int
+	positionDate string
+	memo         StateMemo
+}
+
+func NewState(params Params, day StateDay, position int, positionDate string, memo StateMemo) State {
+	return State{params: params, day: day, position: position, positionDate: positionDate, memo: memo}
+}
+
+func (State) StrategyName() string   { return strategyName }
+func (s State) Params() Params       { return s.params }
+func (s State) Day() StateDay        { return s.day }
+func (s State) Position() int        { return s.position }
+func (s State) PositionDate() string { return s.positionDate }
+func (s State) Memo() StateMemo      { return s.memo }
+
+func stateBarsOf(w *window) []StateBar {
 	if w == nil {
-		return []barDocument{}
+		return []StateBar{}
 	}
-	bars := make([]barDocument, 0, len(w.entries))
+
+	bars := make([]StateBar, 0, len(w.entries))
 	for _, b := range w.entries {
-		bars = append(bars, barDocument{CandleTime: b.candleTime, TypicalPrice: b.typicalPrice, Close: b.close, Volume: b.volume})
+		bars = append(bars, NewStateBar(b.candleTime, b.typicalPrice, b.close, b.volume))
 	}
+
 	return bars
 }
 
-func (r *Reversion) seriesOf(doc seriesDocument) *series {
+func (r *Reversion) stateOf(s *series) State {
+	day := NewStateDay(
+		s.day.initialized,
+		s.day.tradingDate,
+		s.day.lastCandleTime,
+		s.day.hasLastCandle,
+		stateBarsOf(s.day.win),
+	)
+
+	memo := NoStateMemo()
+	if s.memo.has {
+		memo = NewStateMemo(s.memo.candleTime, s.memo.decision)
+	}
+
+	return NewState(r.params, day, s.position, s.positionDate, memo)
+}
+
+func (r *Reversion) seriesOf(state State) *series {
 	win := newWindow(r.params.Window)
-	for _, b := range doc.Day.Bars {
-		win.add(bar{candleTime: b.CandleTime, typicalPrice: b.TypicalPrice, close: b.Close, volume: b.Volume})
+	for _, b := range state.Day().Bars() {
+		win.add(bar{candleTime: b.CandleTime(), typicalPrice: b.TypicalPrice(), close: b.Close(), volume: b.Volume()})
 	}
 
 	s := &series{
 		day: dayState{
-			initialized:    doc.Day.Initialized,
-			tradingDate:    doc.Day.TradingDate,
+			initialized:    state.Day().Initialized(),
+			tradingDate:    state.Day().TradingDate(),
 			win:            win,
-			lastCandleTime: doc.Day.LastCandleTime,
-			hasLastCandle:  doc.Day.HasLastCandle,
+			lastCandleTime: state.Day().LastCandleTime(),
+			hasLastCandle:  state.Day().HasLastCandle(),
 		},
-		position:     doc.Position,
-		positionDate: doc.PositionDate,
+		position:     state.Position(),
+		positionDate: state.PositionDate(),
 	}
-	if doc.Memo != nil {
-		s.memo = memo{
-			has:        true,
-			candleTime: doc.Memo.CandleTime,
-			decision: strategy.Decision{
-				Signal:            doc.Memo.Decision.Signal,
-				Confidence:        doc.Memo.Decision.Confidence,
-				SuggestedQuantity: doc.Memo.Decision.SuggestedQuantity,
-				DataQuality:       doc.Memo.Decision.DataQuality,
-				Reason:            doc.Memo.Decision.Reason,
-				Metadata:          doc.Memo.Decision.Metadata,
-			},
-		}
+	if state.Memo().Has() {
+		s.memo = memo{has: true, candleTime: state.Memo().CandleTime(), decision: state.Memo().Decision()}
 	}
+
 	return s
 }
 
-func (r *Reversion) Snapshot(key strategy.SeriesKey) (strategy.StateSnapshot, error) {
+func (r *Reversion) Snapshot(key market.SeriesKey) (strategy.StateSnapshot, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	s, ok := r.series[seriesKey{runID: key.RunID, ticker: key.Ticker}]
+	s, ok := r.series[key]
 	if !ok {
 		return strategy.StateSnapshot{}, fmt.Errorf("vwap: no state for series %s/%s", key.RunID, key.Ticker)
 	}
 
-	data, err := json.Marshal(r.documentOf(s))
-	if err != nil {
-		return strategy.StateSnapshot{}, fmt.Errorf("vwap: encode state of series %s/%s: %w", key.RunID, key.Ticker, err)
-	}
-	return strategy.StateSnapshot{Key: key, Strategy: strategyName, Data: data}, nil
+	return strategy.StateSnapshot{Key: key, Strategy: strategyName, State: r.stateOf(s)}, nil
 }
 
 func (r *Reversion) Restore(snapshot strategy.StateSnapshot) error {
@@ -166,33 +160,33 @@ func (r *Reversion) Restore(snapshot strategy.StateSnapshot) error {
 		return fmt.Errorf("vwap: cannot restore state of strategy %q", snapshot.Strategy)
 	}
 
-	var doc seriesDocument
-	if err := json.Unmarshal(snapshot.Data, &doc); err != nil {
-		return fmt.Errorf("vwap: decode state of series %s/%s: %w", snapshot.Key.RunID, snapshot.Key.Ticker, err)
-	}
-	if doc.Version != stateVersion {
-		return fmt.Errorf("vwap: unsupported state version %d of series %s/%s", doc.Version, snapshot.Key.RunID, snapshot.Key.Ticker)
+	state, ok := snapshot.State.(State)
+	if !ok {
+		return fmt.Errorf("vwap: cannot restore state of type %T", snapshot.State)
 	}
 
-	if doc.Params != r.params.document() {
+	if state.Params() != r.params {
 		r.log().Warn("vwap params differ from the saved state, window is cut to the current capacity",
 			"runId", snapshot.Key.RunID,
 			"ticker", snapshot.Key.Ticker,
-			"saved", doc.Params,
-			"current", r.params.document(),
+			"saved", state.Params(),
+			"current", r.params,
 		)
 	}
 
-	restored := r.seriesOf(doc)
+	restored := r.seriesOf(state)
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.series[seriesKey{runID: snapshot.Key.RunID, ticker: snapshot.Key.Ticker}] = restored
+
+	r.series[snapshot.Key] = restored
+
 	return nil
 }
 
-func (r *Reversion) Forget(key strategy.SeriesKey) {
+func (r *Reversion) Forget(key market.SeriesKey) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	delete(r.series, seriesKey{runID: key.RunID, ticker: key.Ticker})
+
+	delete(r.series, key)
 }

@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/events"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/registration"
 )
 
@@ -27,21 +26,26 @@ func newFakeRunner() *fakeRunner { return &fakeRunner{started: make(chan struct{
 
 func (r *fakeRunner) Run(ctx context.Context) {
 	r.calls.Add(1)
+
 	r.started <- struct{}{}
+
 	<-ctx.Done()
 }
 
 func runAsync(ctx context.Context, s *Service) <-chan struct{} {
 	done := make(chan struct{})
+
 	go func() {
 		s.Run(ctx)
 		close(done)
 	}()
+
 	return done
 }
 
 func awaitDone(t *testing.T, done <-chan struct{}) {
 	t.Helper()
+
 	select {
 	case <-done:
 	case <-time.After(5 * time.Second):
@@ -52,7 +56,7 @@ func awaitDone(t *testing.T, done <-chan struct{}) {
 func TestRunStartsNoRunnerWhenRegistrationRejected(t *testing.T) {
 	r := newFakeRunner()
 	s := &Service{
-		Registrar:    fakeRegistrar{result: registration.Result{Status: events.RegistrationStatusRejected, Reason: "bad"}},
+		Registrar:    fakeRegistrar{result: registration.Result{Status: registration.StatusRejected, Reason: "bad"}},
 		OnRegistered: []Runner{r},
 	}
 
@@ -66,7 +70,7 @@ func TestRunStartsNoRunnerWhenRegistrationRejected(t *testing.T) {
 func TestRunStartsEveryRunnerWhenRegistered(t *testing.T) {
 	first, second := newFakeRunner(), newFakeRunner()
 	s := &Service{
-		Registrar:    fakeRegistrar{result: registration.Result{Status: events.RegistrationStatusRegistered}},
+		Registrar:    fakeRegistrar{result: registration.Result{Status: registration.StatusRegistered}},
 		OnRegistered: []Runner{first, second},
 	}
 
@@ -107,12 +111,14 @@ func TestRunReturnsWhenContextCancelledDuringRegistration(t *testing.T) {
 	r := newFakeRunner()
 	blocking := RegistrarFunc(func(ctx context.Context) (registration.Result, error) {
 		<-ctx.Done()
+
 		return registration.Result{}, ctx.Err()
 	})
 	s := &Service{Registrar: blocking, OnRegistered: []Runner{r}}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := runAsync(ctx, s)
+
 	cancel()
 	awaitDone(t, done)
 
@@ -124,12 +130,13 @@ func TestRunReturnsWhenContextCancelledDuringRegistration(t *testing.T) {
 func TestRunWaitsForRunnersAndReturnsOnContextCancel(t *testing.T) {
 	r := newFakeRunner()
 	s := &Service{
-		Registrar:    fakeRegistrar{result: registration.Result{Status: events.RegistrationStatusRegistered}},
+		Registrar:    fakeRegistrar{result: registration.Result{Status: registration.StatusRegistered}},
 		OnRegistered: []Runner{r},
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := runAsync(ctx, s)
+
 	<-r.started
 
 	select {

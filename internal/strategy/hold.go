@@ -1,15 +1,16 @@
 package strategy
 
-import "github.com/omsu-informational-systems/alexey-shishin/internal/events"
+import "github.com/omsu-informational-systems/alexey-shishin/internal/market"
 
 type HoldStrategy struct{}
 
-func (HoldStrategy) Decide(events.CandleClosedPayload) Decision {
-	return Decision{
-		Signal:            events.SignalHold,
-		Confidence:        0,
-		SuggestedQuantity: 0,
-		DataQuality:       events.DataQualityOK,
-		Reason:            "базовая версия сервиса не принимает торговых решений, всегда HOLD",
+func (HoldStrategy) Advance(market.Candle) Decision {
+	reason := "базовая версия сервиса не принимает торговых решений, всегда HOLD"
+
+	d, err := NewHold(DataQualityOK, reason, "", Diagnostics{})
+	if err != nil {
+		panic(err)
 	}
+
+	return d
 }

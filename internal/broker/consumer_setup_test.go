@@ -23,8 +23,11 @@ func fastRetryParams(liveness *LivenessChecker) ConsumerParams {
 func TestAwaitTopicRetriesUntilBrokerIsBackAndMarksLivenessDownMeanwhile(t *testing.T) {
 	liveness := NewLivenessChecker("registration-reader")
 	calls := 0
-	var statusDuringRetries []string
-	var detailsDuringRetries []string
+
+	var (
+		statusDuringRetries  []string
+		detailsDuringRetries []string
+	)
 
 	verify := func(ctx context.Context) error {
 		calls++
@@ -33,22 +36,27 @@ func TestAwaitTopicRetriesUntilBrokerIsBackAndMarksLivenessDownMeanwhile(t *test
 			statusDuringRetries = append(statusDuringRetries, string(status))
 			detailsDuringRetries = append(detailsDuringRetries, details)
 		}
+
 		if calls < 4 {
 			return errors.New("broker unreachable")
 		}
+
 		return nil
 	}
 
 	if err := awaitTopic(context.Background(), fastRetryParams(liveness), verify); err != nil {
 		t.Fatalf("expected success once the broker is back, got %v", err)
 	}
+
 	if calls != 4 {
 		t.Fatalf("expected 4 verify attempts, got %d", calls)
 	}
+
 	for i, status := range statusDuringRetries {
 		if status != "DOWN" {
 			t.Fatalf("retry %d: expected liveness DOWN while the broker is unreachable, got %s", i+1, status)
 		}
+
 		if detailsDuringRetries[i] != unavailableDetails {
 			t.Fatalf("retry %d: expected generic details without the client error, got %q", i+1, detailsDuringRetries[i])
 		}
@@ -83,6 +91,7 @@ func TestAwaitTopicStopsWhenContextIsDone(t *testing.T) {
 		if calls == 3 {
 			cancel()
 		}
+
 		return errors.New("broker unreachable")
 	}
 
@@ -90,6 +99,7 @@ func TestAwaitTopicStopsWhenContextIsDone(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected context.Canceled, got %v", err)
 	}
+
 	if calls != 3 {
 		t.Fatalf("expected no attempts after cancellation, got %d calls", calls)
 	}
@@ -107,6 +117,7 @@ func TestVerifyTopicExistsTriesEveryBootstrapServer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("listen: %v", err)
 	}
+
 	unreachable := probe.Addr().String()
 	probe.Close()
 
@@ -117,16 +128,20 @@ func TestVerifyTopicExistsTriesEveryBootstrapServer(t *testing.T) {
 	defer live.Close()
 
 	accepted := make(chan struct{}, 1)
+
 	go func() {
 		conn, acceptErr := live.Accept()
 		if acceptErr != nil {
 			return
 		}
+
 		accepted <- struct{}{}
+
 		conn.Close()
 	}()
 
 	dialer := &kafka.Dialer{Timeout: 2 * time.Second}
+
 	verifyErr := verifyTopicExists(context.Background(), dialer, []string{unreachable, live.Addr().String()}, "topic")
 	if verifyErr == nil {
 		t.Fatalf("expected an error: no real kafka behind the addresses")

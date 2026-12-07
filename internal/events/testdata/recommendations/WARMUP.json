@@ -1,0 +1,21 @@
+{
+  "Signal": "HOLD",
+  "Confidence": 0,
+  "SuggestedQuantity": 0,
+  "DataQuality": "OK",
+  "Reason": "прогрев: 1 из 2 свечей, isWarmup=false, фаза=MAIN_SESSION, дата=2026-12-01",
+  "Metadata": {
+    "candleTime": "2026-12-01T10:00:00Z",
+    "minCandles": 2,
+    "position": 0,
+    "positionAfter": 0,
+    "rule": "WARMUP",
+    "sessionPhase": "MAIN_SESSION",
+    "strategy": "vwap-reversion",
+    "tradingDate": "2026-12-01",
+    "warmup": true,
+    "windowCapacity": 3,
+    "windowFrom": "2026-12-01T10:00:00Z",
+    "windowSize": 1
+  }
+}

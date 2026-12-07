@@ -9,7 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/omsu-informational-systems/alexey-shishin/internal/ledger"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/strategy"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
 )
 
 const operationTimeout = 5 * time.Second
@@ -62,11 +62,12 @@ select sequence_number from candles order by processed_at desc limit 1`
 )
 
 type Store struct {
-	pool *pgxpool.Pool
+	pool  *pgxpool.Pool
+	codec ledger.StateCodec
 }
 
-func NewStore(db *DB) *Store {
-	return &Store{pool: db.Pool()}
+func NewStore(db *DB, codec ledger.StateCodec) *Store {
+	return &Store{pool: db.Pool(), codec: codec}
 }
 
 func (s *Store) SaveDecision(ctx context.Context, record ledger.DecisionRecord) error {
@@ -77,11 +78,14 @@ func (s *Store) SaveDecision(ctx context.Context, record ledger.DecisionRecord) 
 		if err := insertCandle(ctx, tx, record.Candle); err != nil {
 			return err
 		}
+
 		if err := insertRecommendation(ctx, tx, record.Recommendation); err != nil {
 			return err
 		}
-		return upsertState(ctx, tx, record.State)
+
+		return s.upsertState(ctx, tx, &record.State)
 	})
+
 	return classify("save decision", err)
 }
 
@@ -93,8 +97,10 @@ func (s *Store) SaveObservation(ctx context.Context, record ledger.ObservationRe
 		if err := insertCandle(ctx, tx, record.Candle); err != nil {
 			return err
 		}
-		return upsertState(ctx, tx, record.State)
+
+		return s.upsertState(ctx, tx, &record.State)
 	})
+
 	return classify("save observation", err)
 }
 
@@ -103,6 +109,7 @@ func (s *Store) MarkPublished(ctx context.Context, sourceEventID string) error {
 	defer cancel()
 
 	_, err := s.pool.Exec(ctx, markPublishedSQL, sourceEventID)
+
 	return classify("mark published", err)
 }
 
@@ -110,34 +117,57 @@ func (s *Store) FindCandle(ctx context.Context, sourceEventID string) (ledger.Pr
 	ctx, cancel := context.WithTimeout(ctx, operationTimeout)
 	defer cancel()
 
-	var processed ledger.Processed
-	var envelope []byte
+	var (
+		processed ledger.Processed
+		envelope  []byte
+	)
+
 	err := s.pool.QueryRow(ctx, findCandleSQL, sourceEventID).Scan(&processed.Disposition, &envelope, &processed.Published)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ledger.Processed{}, false, nil
 	}
+
 	if err != nil {
 		return ledger.Processed{}, false, classify("find candle", err)
 	}
-	processed.Envelope = envelope
+
+	if len(envelope) > 0 {
+		var recommendation ledger.RecommendationRecord
+		if err := decodeRecommendationEnvelope(envelope, &recommendation); err != nil {
+			return ledger.Processed{}, false, classify("decode recommendation", err)
+		}
+
+		processed.Recommendation = recommendation
+	}
+
 	return processed, true, nil
 }
 
-func (s *Store) LoadState(ctx context.Context, key strategy.SeriesKey) (ledger.StateRecord, bool, error) {
+func (s *Store) LoadState(ctx context.Context, key market.SeriesKey) (ledger.StateRecord, bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, operationTimeout)
 	defer cancel()
 
 	record := ledger.StateRecord{Key: key}
+
 	var state []byte
+
 	err := s.pool.QueryRow(ctx, loadStateSQL, key.RunID, key.Ticker).
 		Scan(&record.Strategy, &state, &record.LastSequenceNumber, &record.LastSourceEventID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ledger.StateRecord{}, false, nil
 	}
+
 	if err != nil {
 		return ledger.StateRecord{}, false, classify("load state", err)
 	}
-	record.State = state
+
+	decoded, err := s.codec.Decode(record.Strategy, state)
+	if err != nil {
+		return ledger.StateRecord{}, false, classify("decode state", err)
+	}
+
+	record.State = decoded
+
 	return record, true, nil
 }
 
@@ -152,18 +182,29 @@ func (s *Store) LoadStates(ctx context.Context) ([]ledger.StateRecord, error) {
 	defer rows.Close()
 
 	var records []ledger.StateRecord
+
 	for rows.Next() {
-		var record ledger.StateRecord
-		var state []byte
+		var (
+			record ledger.StateRecord
+			state  []byte
+		)
 		if err := rows.Scan(&record.Key.RunID, &record.Key.Ticker, &record.Strategy, &state, &record.LastSequenceNumber, &record.LastSourceEventID); err != nil {
 			return nil, classify("scan state", err)
 		}
-		record.State = state
+
+		decoded, err := s.codec.Decode(record.Strategy, state)
+		if err != nil {
+			return nil, classify("decode state", err)
+		}
+
+		record.State = decoded
 		records = append(records, record)
 	}
+
 	if err := rows.Err(); err != nil {
 		return nil, classify("load states", err)
 	}
+
 	return records, nil
 }
 
@@ -172,38 +213,59 @@ func (s *Store) LastProcessedSequenceNumber(ctx context.Context) (int64, bool, e
 	defer cancel()
 
 	var sequence int64
+
 	err := s.pool.QueryRow(ctx, lastSequenceSQL).Scan(&sequence)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, false, nil
 	}
+
 	if err != nil {
 		return 0, false, classify("load last sequence number", err)
 	}
+
 	return sequence, true, nil
 }
 
 func insertCandle(ctx context.Context, tx pgx.Tx, record ledger.CandleRecord) error {
-	_, err := tx.Exec(ctx, insertCandleSQL,
+	payload, err := encodeCandlePayload(&record)
+	if err != nil {
+		return err
+	}
+
+	_, err = tx.Exec(ctx, insertCandleSQL,
 		record.SourceEventID, record.CorrelationID, record.OccurredAt, record.RunID, record.Ticker,
 		record.SequenceNumber, record.CandleTime, record.TradingDate, record.SessionPhase,
-		record.Payload, record.Disposition,
+		payload, record.Disposition,
 	)
+
 	return err
 }
 
 func insertRecommendation(ctx context.Context, tx pgx.Tx, record ledger.RecommendationRecord) error {
-	_, err := tx.Exec(ctx, insertRecommendationSQL,
+	envelope, err := encodeRecommendationEnvelope(&record)
+	if err != nil {
+		return err
+	}
+
+	_, err = tx.Exec(ctx, insertRecommendationSQL,
 		record.RecommendationID, record.EventID, record.SourceEventID, record.RunID, record.Ticker,
 		record.SequenceNumber, record.Signal, record.Confidence, record.SuggestedQuantity,
-		record.DataQuality, record.Reason, record.Envelope,
+		record.DataQuality, record.Reason, envelope,
 	)
+
 	return err
 }
 
-func upsertState(ctx context.Context, tx pgx.Tx, record ledger.StateRecord) error {
-	_, err := tx.Exec(ctx, upsertStateSQL,
-		record.Key.RunID, record.Key.Ticker, record.Strategy, record.State,
+func (s *Store) upsertState(ctx context.Context, tx pgx.Tx, record *ledger.StateRecord) error {
+	data, err := s.codec.Encode(record.Strategy, record.State)
+	if err != nil {
+		return err
+	}
+
+	_, err = tx.Exec(ctx, upsertStateSQL,
+		record.Key.RunID, record.Key.Ticker, record.Strategy, data,
 		record.LastSequenceNumber, record.LastSourceEventID,
 	)
+
 	return err
 }

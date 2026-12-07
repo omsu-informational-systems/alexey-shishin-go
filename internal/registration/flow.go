@@ -2,20 +2,19 @@ package registration
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"time"
 
 	"github.com/omsu-informational-systems/alexey-shishin/internal/account"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/broker"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/events"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/clock"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/ids"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/retry"
 )
 
 const (
-	eventTypeRegistrationRequest = "account.registration.request"
-	eventTypeRegistrationResult  = "account.registration.result"
+	EventTypeRegistrationRequest = "account.registration.request"
+	EventTypeRegistrationResult  = "account.registration.result"
 
 	defaultReadinessPollInterval = 100 * time.Millisecond
 	defaultReadinessTimeout      = 10 * time.Second
@@ -25,25 +24,68 @@ const (
 	defaultResendInterval        = 30 * time.Second
 )
 
+type Status string
+
+const (
+	StatusRegistered Status = "REGISTERED"
+	StatusRejected   Status = "REJECTED"
+)
+
 type Result struct {
-	Status events.RegistrationStatus
+	Status Status
 	Reason string
 }
 
-type resultReader interface {
-	Fetch(ctx context.Context) (broker.Message, error)
-	Commit(ctx context.Context, msg broker.Message) error
-	Prime(ctx context.Context) (broker.Message, bool)
+type Reply struct {
+	AccountID   string
+	CausationID string
+	Status      Status
+	Reason      string
+
+	ack func(ctx context.Context) error
+}
+
+func NewReply(accountID, causationID string, status Status, reason string, ack func(ctx context.Context) error) Reply {
+	return Reply{AccountID: accountID, CausationID: causationID, Status: status, Reason: reason, ack: ack}
+}
+
+func (r Reply) Commit(ctx context.Context) error {
+	if r.ack == nil {
+		return nil
+	}
+
+	return r.ack(ctx)
+}
+
+type ResultSource interface {
+	Fetch(ctx context.Context) (Reply, error)
+	Commit(ctx context.Context, reply Reply) error
+	Prime(ctx context.Context) (Reply, bool)
 	Ready() bool
 }
 
-type publisher interface {
-	Produce(ctx context.Context, topic, key string, event events.Envelope) error
+type RegistrationRequest struct {
+	SecretKey    string
+	AccountID    string
+	AccountName  string
+	GroupID      string
+	StrategyID   string
+	StrategyName string
+	ServiceName  string
+	Description  *string
+}
+
+type RequestPublisher interface {
+	Publish(ctx context.Context, topic, key, correlationID string, request RegistrationRequest) (eventID string, err error)
+}
+
+type IDSource interface {
+	NewID() string
 }
 
 type Flow struct {
-	Producer publisher
-	Consumer resultReader
+	Producer RequestPublisher
+	Consumer ResultSource
 	Identity account.Identity
 
 	RequestTopic string
@@ -51,6 +93,8 @@ type Flow struct {
 
 	Health *HealthChecker
 	Logger *slog.Logger
+	Clock  clock.Clock
+	IDs    IDSource
 
 	ReadinessPollInterval time.Duration
 	ReadinessTimeout      time.Duration
@@ -60,10 +104,27 @@ type Flow struct {
 	RetryBackoffMax       time.Duration
 }
 
+func (f *Flow) idsOrDefault() IDSource {
+	if f.IDs != nil {
+		return f.IDs
+	}
+
+	return ids.SystemSource{}
+}
+
+func (f *Flow) clockOrDefault() clock.Clock {
+	if f.Clock != nil {
+		return f.Clock
+	}
+
+	return clock.System()
+}
+
 func (f *Flow) log() *slog.Logger {
 	if f.Logger != nil {
 		return f.Logger
 	}
+
 	return slog.Default()
 }
 
@@ -71,22 +132,25 @@ type runState struct {
 	correlationID string
 	sent          map[string]struct{}
 	primed        bool
-	pending       *broker.Message
+	pending       *Reply
 }
 
 func (s *runState) isOwnRequest(eventID string) bool {
 	_, ok := s.sent[eventID]
+
 	return ok
 }
 
 func (f *Flow) ensureReady(ctx context.Context, st *runState) error {
 	if !st.primed {
-		primeCtx, cancel := context.WithTimeout(ctx, defaultPrimeTimeout)
-		msg, ok := f.Consumer.Prime(primeCtx)
+		primeCtx, cancel := f.clockOrDefault().WithTimeout(ctx, defaultPrimeTimeout)
+		reply, ok := f.Consumer.Prime(primeCtx)
+
 		cancel()
+
 		st.primed = true
 		if ok {
-			st.pending = &msg
+			st.pending = &reply
 		}
 	}
 
@@ -94,21 +158,26 @@ func (f *Flow) ensureReady(ctx context.Context, st *runState) error {
 	if timeout <= 0 {
 		timeout = defaultReadinessTimeout
 	}
+
 	interval := f.ReadinessPollInterval
 	if interval <= 0 {
 		interval = defaultReadinessPollInterval
 	}
 
-	deadline := time.Now().Add(timeout)
+	ck := f.clockOrDefault()
+	deadline := ck.Now().Add(timeout)
+
 	for {
 		if f.Consumer.Ready() {
 			return nil
 		}
-		if time.Now().After(deadline) {
+
+		if ck.Now().After(deadline) {
 			return fmt.Errorf("registration: registration-result reader not ready after %s", timeout)
 		}
+
 		select {
-		case <-time.After(interval):
+		case <-ck.After(interval):
 		case <-ctx.Done():
 			return ctx.Err()
 		}
@@ -117,7 +186,7 @@ func (f *Flow) ensureReady(ctx context.Context, st *runState) error {
 
 func (f *Flow) Run(ctx context.Context) (Result, error) {
 	st := &runState{
-		correlationID: events.NewUUIDv4(),
+		correlationID: f.idsOrDefault().NewID(),
 		sent:          make(map[string]struct{}),
 	}
 
@@ -126,6 +195,7 @@ func (f *Flow) Run(ctx context.Context) (Result, error) {
 		if err == nil {
 			return result, nil
 		}
+
 		if ctx.Err() != nil {
 			return Result{}, ctx.Err()
 		}
@@ -133,7 +203,8 @@ func (f *Flow) Run(ctx context.Context) (Result, error) {
 		delay := retry.Backoff(attempt, f.RetryBackoffMin, f.RetryBackoffMax)
 		f.log().Warn("registration attempt failed, retrying",
 			"attempt", attempt, "retryIn", delay.String(), "error", err.Error())
-		if sleepErr := retry.SleepOrDone(ctx, delay); sleepErr != nil {
+
+		if sleepErr := clock.Sleep(ctx, f.clockOrDefault(), delay); sleepErr != nil {
 			return Result{}, sleepErr
 		}
 	}
@@ -154,6 +225,7 @@ func (f *Flow) runOnce(ctx context.Context, st *runState) (Result, error) {
 		if err != nil {
 			return Result{}, err
 		}
+
 		if done {
 			return result, nil
 		}
@@ -162,36 +234,38 @@ func (f *Flow) runOnce(ctx context.Context, st *runState) (Result, error) {
 
 func (f *Flow) publishRequest(ctx context.Context, st *runState) (time.Time, error) {
 	description := (*string)(nil)
-	if f.Identity.Description != "" {
-		d := f.Identity.Description
+
+	if f.Identity.Description() != "" {
+		d := f.Identity.Description()
 		description = &d
 	}
 
-	requestPayload := events.RegistrationRequestPayload{
-		SecretKey:    f.Identity.SecretKey,
-		AccountID:    f.Identity.AccountID,
-		AccountName:  f.Identity.AccountName,
-		GroupID:      f.Identity.GroupID,
-		StrategyID:   f.Identity.StrategyID,
-		StrategyName: f.Identity.StrategyName,
-		ServiceName:  f.Identity.ServiceName,
+	request := RegistrationRequest{
+		SecretKey:    f.Identity.SecretKey(),
+		AccountID:    f.Identity.AccountID(),
+		AccountName:  f.Identity.AccountName(),
+		GroupID:      f.Identity.GroupID(),
+		StrategyID:   f.Identity.StrategyID(),
+		StrategyName: f.Identity.StrategyName(),
+		ServiceName:  f.Identity.ServiceName(),
 		Description:  description,
 	}
 
-	requestEnvelope := events.NewEnvelope(eventTypeRegistrationRequest, st.correlationID, f.Identity.ServiceName, nil, requestPayload)
-	st.sent[requestEnvelope.EventID] = struct{}{}
-
-	if err := f.Producer.Produce(ctx, f.RequestTopic, f.Identity.AccountID, requestEnvelope); err != nil {
+	publishedEventID, err := f.Producer.Publish(ctx, f.RequestTopic, f.Identity.AccountID(), st.correlationID, request)
+	if err != nil {
 		return time.Time{}, fmt.Errorf("registration: publish request: %w", err)
 	}
 
+	st.sent[publishedEventID] = struct{}{}
+
 	f.log().Info("registration request sent",
-		"eventId", requestEnvelope.EventID,
-		"correlationId", requestEnvelope.CorrelationID,
-		"accountId", f.Identity.AccountID,
+		"eventId", publishedEventID,
+		"correlationId", st.correlationID,
+		"accountId", f.Identity.AccountID(),
 		"topic", f.RequestTopic,
 	)
-	return time.Now(), nil
+
+	return f.clockOrDefault().Now(), nil
 }
 
 func (f *Flow) awaitResult(ctx context.Context, st *runState, publishedAt time.Time) (Result, bool, error) {
@@ -199,115 +273,119 @@ func (f *Flow) awaitResult(ctx context.Context, st *runState, publishedAt time.T
 	if logEvery <= 0 {
 		logEvery = defaultAwaitLogInterval
 	}
+
 	resendAfter := f.ResendInterval
 	if resendAfter <= 0 {
 		resendAfter = defaultResendInterval
 	}
 
+	ck := f.clockOrDefault()
 	lastLog := publishedAt
 
 	for {
-		now := time.Now()
+		now := ck.Now()
+
 		elapsed := now.Sub(publishedAt)
 		if elapsed >= resendAfter || now.Sub(lastLog) >= logEvery {
 			lastLog = now
+
 			f.log().Info("awaiting registration result",
 				"correlationId", st.correlationID,
-				"accountId", f.Identity.AccountID,
+				"accountId", f.Identity.AccountID(),
 				"requestsSent", len(st.sent),
 				"elapsed", elapsed.Round(time.Millisecond).String(),
 			)
+
 			if elapsed >= resendAfter {
 				return Result{}, false, nil
 			}
 		}
 
-		var msg broker.Message
+		var reply Reply
 		if st.pending != nil {
-			msg = *st.pending
+			reply = *st.pending
 			st.pending = nil
 		} else {
 			deadline := lastLog.Add(logEvery)
 			if resendDeadline := publishedAt.Add(resendAfter); resendDeadline.Before(deadline) {
 				deadline = resendDeadline
 			}
-			sliceCtx, cancel := context.WithDeadline(ctx, deadline)
+
+			sliceCtx, cancel := ck.WithDeadline(ctx, deadline)
 			fetched, fetchErr := f.Consumer.Fetch(sliceCtx)
 			sliceDone := sliceCtx.Err() != nil
+
 			cancel()
 
 			if fetchErr != nil {
 				if ctx.Err() != nil {
 					return Result{}, false, ctx.Err()
 				}
+
 				if sliceDone {
 					continue
 				}
+
 				f.log().Warn("registration result fetch failed, retrying", "error", fetchErr.Error())
-				if sleepErr := retry.SleepOrDone(ctx, defaultFetchRetryBackoff); sleepErr != nil {
+
+				if sleepErr := clock.Sleep(ctx, ck, defaultFetchRetryBackoff); sleepErr != nil {
 					return Result{}, false, sleepErr
 				}
+
 				continue
 			}
-			msg = fetched
+
+			reply = fetched
 		}
 
-		if result, done := f.handleMessage(ctx, st, msg); done {
+		if result, done := f.handleReply(ctx, st, reply); done {
 			return result, true, nil
 		}
 	}
 }
 
-func (f *Flow) handleMessage(ctx context.Context, st *runState, msg broker.Message) (Result, bool) {
-	var resultEnvelope events.Envelope
-	if decodeErr := json.Unmarshal(msg.Value, &resultEnvelope); decodeErr != nil {
-		f.log().Warn("registration result envelope decode failed, skipping", "error", decodeErr.Error())
-		return Result{}, false
-	}
-
-	if resultEnvelope.EventType != eventTypeRegistrationResult {
-		return Result{}, false
-	}
-
-	var resultPayload events.RegistrationResultPayload
-	if decodeErr := resultEnvelope.DecodePayload(&resultPayload); decodeErr != nil {
-		f.log().Warn("registration result payload decode failed, skipping", "error", decodeErr.Error())
-		return Result{}, false
-	}
-
-	matches := resultPayload.AccountID == f.Identity.AccountID &&
-		resultEnvelope.CausationID != nil &&
-		st.isOwnRequest(*resultEnvelope.CausationID)
+func (f *Flow) handleReply(ctx context.Context, st *runState, reply Reply) (Result, bool) {
+	matches := reply.AccountID == f.Identity.AccountID() &&
+		reply.CausationID != "" &&
+		st.isOwnRequest(reply.CausationID)
 
 	if !matches {
 		f.log().Debug("registration result ignored, not ours",
-			"eventId", resultEnvelope.EventID, "correlationId", resultEnvelope.CorrelationID)
+			"accountId", reply.AccountID, "causationId", reply.CausationID)
+
 		return Result{}, false
 	}
 
-	switch resultPayload.Status {
-	case events.RegistrationStatusRegistered:
-		f.commit(ctx, msg)
+	switch reply.Status {
+	case StatusRegistered:
+		f.commit(ctx, reply)
+
 		if f.Health != nil {
 			f.Health.MarkRegistered()
 		}
-		f.log().Info("registration succeeded", "accountId", f.Identity.AccountID)
-		return Result{Status: resultPayload.Status}, true
-	case events.RegistrationStatusRejected:
-		f.commit(ctx, msg)
+
+		f.log().Info("registration succeeded", "accountId", f.Identity.AccountID())
+
+		return Result{Status: reply.Status}, true
+	case StatusRejected:
+		f.commit(ctx, reply)
+
 		if f.Health != nil {
-			f.Health.MarkRejected(resultPayload.Reason)
+			f.Health.MarkRejected(reply.Reason)
 		}
-		f.log().Error("registration rejected", "reason", resultPayload.Reason)
-		return Result{Status: resultPayload.Status, Reason: resultPayload.Reason}, true
+
+		f.log().Error("registration rejected", "reason", reply.Reason)
+
+		return Result{Status: reply.Status, Reason: reply.Reason}, true
 	default:
-		f.log().Warn("registration result has unknown status, ignoring", "status", string(resultPayload.Status))
+		f.log().Warn("registration result has unknown status, ignoring", "status", string(reply.Status))
+
 		return Result{}, false
 	}
 }
 
-func (f *Flow) commit(ctx context.Context, msg broker.Message) {
-	if err := f.Consumer.Commit(ctx, msg); err != nil {
+func (f *Flow) commit(ctx context.Context, reply Reply) {
+	if err := f.Consumer.Commit(ctx, reply); err != nil {
 		f.log().Warn("registration result commit failed", "error", err.Error())
 	}
 }

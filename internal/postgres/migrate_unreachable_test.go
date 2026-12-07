@@ -16,6 +16,7 @@ func TestMigrateOnUnreachableServerReportsUnavailableWithoutPassword(t *testing.
 	if !errors.Is(err, ledger.ErrUnavailable) {
 		t.Fatalf("expected ErrUnavailable for a refused connection, got %v", err)
 	}
+
 	if strings.Contains(err.Error(), params.Password) {
 		t.Fatalf("expected the password to stay out of the error, got %v", err)
 	}

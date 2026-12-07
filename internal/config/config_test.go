@@ -8,6 +8,7 @@ import (
 
 func setAllRequiredEnv(t *testing.T) {
 	t.Helper()
+
 	required := map[string]string{
 		"KAFKA_BOOTSTRAP_SERVERS": "broker1:9094,broker2:9094",
 		"KAFKA_USERNAME":          "student",
@@ -40,15 +41,19 @@ func TestLoadSucceedsWithAllRequiredVarsSet(t *testing.T) {
 	if len(cfg.KafkaBootstrapServers) != 2 || cfg.KafkaBootstrapServers[0] != "broker1:9094" || cfg.KafkaBootstrapServers[1] != "broker2:9094" {
 		t.Fatalf("unexpected KafkaBootstrapServers: %v", cfg.KafkaBootstrapServers)
 	}
+
 	if cfg.TopicRegistrationRequest != defaultTopicRegistrationRequest {
 		t.Fatalf("expected default registration request topic, got %q", cfg.TopicRegistrationRequest)
 	}
+
 	if cfg.TopicRegistrationResult != defaultTopicRegistrationResult {
 		t.Fatalf("expected default registration result topic, got %q", cfg.TopicRegistrationResult)
 	}
+
 	if cfg.TopicHeartbeat != defaultTopicHeartbeat {
 		t.Fatalf("expected default heartbeat topic, got %q", cfg.TopicHeartbeat)
 	}
+
 	if cfg.TopicRecommendationCreated != defaultTopicRecommendationCreated {
 		t.Fatalf("expected default recommendation created topic, got %q", cfg.TopicRecommendationCreated)
 	}
@@ -62,6 +67,7 @@ func TestLoadAllowsOverridingRecommendationCreatedTopic(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
+
 	if cfg.TopicRecommendationCreated != "custom.recommendation.created" {
 		t.Fatalf("expected overridden topic, got %q", cfg.TopicRecommendationCreated)
 	}
@@ -94,6 +100,7 @@ func TestLoadEachRequiredVarMissingNamesItInError(t *testing.T) {
 			if err == nil {
 				t.Fatalf("expected an error when %s is missing, got nil", missing)
 			}
+
 			if !strings.Contains(err.Error(), missing) {
 				t.Fatalf("expected error to name the missing variable %s, got %q", missing, err.Error())
 			}
@@ -117,12 +124,15 @@ func TestLoadDefaultsForOptionalFields(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
+
 	if cfg.Port != defaultPort {
 		t.Fatalf("expected default port %q, got %q", defaultPort, cfg.Port)
 	}
+
 	if cfg.ServiceName != defaultServiceName {
 		t.Fatalf("expected default service name %q, got %q", defaultServiceName, cfg.ServiceName)
 	}
+
 	if cfg.Description != "" {
 		t.Fatalf("expected empty description by default, got %q", cfg.Description)
 	}
@@ -137,9 +147,11 @@ func TestLoadTrimsSurroundingWhitespaceOfKafkaCredentials(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
+
 	if cfg.KafkaUsername != "student" {
 		t.Fatalf("expected trimmed username, got %q", cfg.KafkaUsername)
 	}
+
 	if cfg.KafkaPassword != "pwd" {
 		t.Fatalf("expected trimmed password, got %q", cfg.KafkaPassword)
 	}
@@ -155,6 +167,7 @@ func TestLoadTreatsWhitespaceOnlyKafkaCredentialsAsMissing(t *testing.T) {
 			if err == nil {
 				t.Fatalf("expected an error for a whitespace-only %s", name)
 			}
+
 			if !strings.Contains(err.Error(), name) {
 				t.Fatalf("expected error to name %s, got %q", name, err.Error())
 			}
@@ -169,6 +182,7 @@ func TestLoadDefaultsRecommendationMaxCandleAgeTo20Seconds(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
+
 	if cfg.RecommendationMaxCandleAge != 20*time.Second {
 		t.Fatalf("expected default 20s, got %v", cfg.RecommendationMaxCandleAge)
 	}
@@ -182,6 +196,7 @@ func TestLoadAllowsOverridingRecommendationMaxCandleAge(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
+
 	if cfg.RecommendationMaxCandleAge != 45*time.Second {
 		t.Fatalf("expected 45s, got %v", cfg.RecommendationMaxCandleAge)
 	}
@@ -195,6 +210,7 @@ func TestLoadRecommendationMaxCandleAgeZeroDisablesGuard(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
+
 	if cfg.RecommendationMaxCandleAge != 0 {
 		t.Fatalf("expected 0, got %v", cfg.RecommendationMaxCandleAge)
 	}
@@ -208,6 +224,7 @@ func TestLoadRejectsUnparsableRecommendationMaxCandleAge(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected an error for an unparsable duration")
 	}
+
 	if !strings.Contains(err.Error(), "RECOMMENDATION_MAX_CANDLE_AGE") {
 		t.Fatalf("expected error to name RECOMMENDATION_MAX_CANDLE_AGE, got %q", err.Error())
 	}
@@ -221,6 +238,7 @@ func TestLoadRejectsNegativeRecommendationMaxCandleAge(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected an error for a negative duration")
 	}
+
 	if !strings.Contains(err.Error(), "RECOMMENDATION_MAX_CANDLE_AGE") {
 		t.Fatalf("expected error to name RECOMMENDATION_MAX_CANDLE_AGE, got %q", err.Error())
 	}
@@ -233,21 +251,27 @@ func TestLoadDefaultsForVWAP(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
+
 	if cfg.VWAP.Window != defaultVWAPWindow {
 		t.Fatalf("expected default window %d, got %d", defaultVWAPWindow, cfg.VWAP.Window)
 	}
+
 	if cfg.VWAP.MinCandles != defaultVWAPMinCandles {
 		t.Fatalf("expected default min candles %d, got %d", defaultVWAPMinCandles, cfg.VWAP.MinCandles)
 	}
+
 	if cfg.VWAP.EntryDeviation != defaultVWAPEntryDeviation {
 		t.Fatalf("expected default entry deviation %v, got %v", defaultVWAPEntryDeviation, cfg.VWAP.EntryDeviation)
 	}
+
 	if cfg.VWAP.ExitDeviation != defaultVWAPExitDeviation {
 		t.Fatalf("expected default exit deviation %v, got %v", defaultVWAPExitDeviation, cfg.VWAP.ExitDeviation)
 	}
+
 	if cfg.VWAP.EntryLots != defaultVWAPEntryLots {
 		t.Fatalf("expected default entry lots %d, got %d", defaultVWAPEntryLots, cfg.VWAP.EntryLots)
 	}
+
 	if cfg.VWAP.AllowShort != defaultVWAPAllowShort {
 		t.Fatalf("expected default allow short %v, got %v", defaultVWAPAllowShort, cfg.VWAP.AllowShort)
 	}
@@ -266,21 +290,27 @@ func TestLoadAllowsOverridingVWAP(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
+
 	if cfg.VWAP.Window != 50 {
 		t.Fatalf("expected window 50, got %d", cfg.VWAP.Window)
 	}
+
 	if cfg.VWAP.MinCandles != 20 {
 		t.Fatalf("expected min candles 20, got %d", cfg.VWAP.MinCandles)
 	}
+
 	if cfg.VWAP.EntryDeviation != 0.01 {
 		t.Fatalf("expected entry deviation 0.01, got %v", cfg.VWAP.EntryDeviation)
 	}
+
 	if cfg.VWAP.ExitDeviation != 0.002 {
 		t.Fatalf("expected exit deviation 0.002, got %v", cfg.VWAP.ExitDeviation)
 	}
+
 	if cfg.VWAP.EntryLots != 3 {
 		t.Fatalf("expected entry lots 3, got %d", cfg.VWAP.EntryLots)
 	}
+
 	if cfg.VWAP.AllowShort != false {
 		t.Fatalf("expected allow short false, got %v", cfg.VWAP.AllowShort)
 	}
@@ -296,6 +326,7 @@ func TestLoadRejectsUnparsableVWAPVars(t *testing.T) {
 			if err == nil {
 				t.Fatalf("expected an error for an unparsable %s", name)
 			}
+
 			if !strings.Contains(err.Error(), name) {
 				t.Fatalf("expected error to name %s, got %q", name, err.Error())
 			}
@@ -314,6 +345,7 @@ func TestLoadRejectsNonFiniteVWAPDeviation(t *testing.T) {
 				if err == nil {
 					t.Fatalf("expected an error for a non-finite %s", name)
 				}
+
 				if !strings.Contains(err.Error(), name) {
 					t.Fatalf("expected error to name %s, got %q", name, err.Error())
 				}
@@ -330,6 +362,7 @@ func TestLoadRejectsBootstrapServersWithoutAnyAddress(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected an error when no bootstrap address is left after splitting")
 	}
+
 	if !strings.Contains(err.Error(), "KAFKA_BOOTSTRAP_SERVERS") {
 		t.Fatalf("expected error to name KAFKA_BOOTSTRAP_SERVERS, got %q", err.Error())
 	}
@@ -337,6 +370,7 @@ func TestLoadRejectsBootstrapServersWithoutAnyAddress(t *testing.T) {
 
 func clearOptionalPostgresEnv(t *testing.T) {
 	t.Helper()
+
 	for _, name := range []string{"POSTGRES_HOST", "POSTGRES_PORT", "POSTGRES_SSLMODE"} {
 		t.Setenv(name, "")
 	}
@@ -350,6 +384,7 @@ func TestLoadDefaultsForPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
+
 	want := Postgres{
 		Host:     "postgres",
 		Port:     5432,
@@ -373,6 +408,7 @@ func TestLoadAllowsOverridingPostgresOptionalVars(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
+
 	if cfg.Postgres.Host != "db.internal" || cfg.Postgres.Port != 6543 || cfg.Postgres.SSLMode != "require" {
 		t.Fatalf("unexpected postgres config: %+v", cfg.Postgres)
 	}
@@ -388,6 +424,7 @@ func TestLoadRejectsInvalidPostgresPort(t *testing.T) {
 			if err == nil {
 				t.Fatalf("expected an error for POSTGRES_PORT=%q", port)
 			}
+
 			if !strings.Contains(err.Error(), "POSTGRES_PORT") {
 				t.Fatalf("expected error to name POSTGRES_PORT, got %q", err.Error())
 			}
@@ -419,6 +456,7 @@ func TestLoadTrimsSurroundingWhitespaceOfPostgresSettings(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
+
 	if cfg.Postgres.Host != "db.internal" || cfg.Postgres.Database != "vwap_db" || cfg.Postgres.User != "vwap_owner" || cfg.Postgres.SSLMode != "verify-full" {
 		t.Fatalf("expected trimmed postgres settings, got %+v", cfg.Postgres)
 	}
@@ -434,6 +472,7 @@ func TestLoadTreatsWhitespaceOnlyPostgresNamesAsMissing(t *testing.T) {
 			if err == nil {
 				t.Fatalf("expected an error for a whitespace-only %s", name)
 			}
+
 			if !strings.Contains(err.Error(), name) {
 				t.Fatalf("expected error to name %s, got %q", name, err.Error())
 			}
@@ -449,6 +488,7 @@ func TestLoadErrorDoesNotLeakPostgresPassword(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected an error")
 	}
+
 	if strings.Contains(err.Error(), "pg-secret") {
 		t.Fatalf("error leaked the postgres password: %q", err.Error())
 	}

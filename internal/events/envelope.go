@@ -1,7 +1,6 @@
 package events
 
 import (
-	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -20,12 +19,25 @@ type Envelope struct {
 	Payload       any       `json:"payload"`
 }
 
-func NewEnvelope(eventType, correlationID, producer string, causationID *string, payload any) Envelope {
+type Clock interface {
+	Now() time.Time
+}
+
+type IDSource interface {
+	NewID() string
+}
+
+type EnvelopeFactory struct {
+	Clock Clock
+	IDs   IDSource
+}
+
+func (f EnvelopeFactory) New(eventType, correlationID, producer string, causationID *string, payload any) Envelope {
 	return Envelope{
-		EventID:       NewUUIDv4(),
+		EventID:       f.IDs.NewID(),
 		EventType:     eventType,
 		SchemaVersion: SchemaVersion,
-		OccurredAt:    time.Now().UTC(),
+		OccurredAt:    f.Clock.Now().UTC(),
 		CorrelationID: correlationID,
 		CausationID:   causationID,
 		Producer:      producer,
@@ -38,18 +50,10 @@ func (e Envelope) DecodePayload(v any) error {
 	if err != nil {
 		return fmt.Errorf("events: re-marshal payload: %w", err)
 	}
+
 	if err := json.Unmarshal(raw, v); err != nil {
 		return fmt.Errorf("events: decode payload: %w", err)
 	}
-	return nil
-}
 
-func NewUUIDv4() string {
-	var b [16]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		panic(fmt.Sprintf("events: read random bytes for uuid: %v", err))
-	}
-	b[6] = (b[6] & 0x0f) | 0x40
-	b[8] = (b[8] & 0x3f) | 0x80
-	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+	return nil
 }

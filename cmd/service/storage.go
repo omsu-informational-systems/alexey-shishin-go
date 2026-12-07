@@ -10,7 +10,15 @@ import (
 	"github.com/omsu-informational-systems/alexey-shishin/internal/ledger"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/postgres"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/startup"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/strategy/vwap"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/strategy/vwap/statecodec"
 )
+
+func stateCodecs() ledger.StateCodecRegistry {
+	return ledger.StateCodecRegistry{
+		vwap.StrategyName(): statecodec.New(),
+	}
+}
 
 type storage struct {
 	params  postgres.Params
@@ -39,7 +47,13 @@ func openStorage(ctx context.Context, cfg config.Postgres, logger *slog.Logger) 
 		fatal(logger, "postgres setup failed", err)
 	}
 
-	return &storage{params: params, db: db, store: postgres.NewStore(db), retries: startup.NewRetrier(logger), logger: logger}
+	return &storage{
+		params:  params,
+		db:      db,
+		store:   postgres.NewStore(db, stateCodecs()),
+		retries: startup.NewRetrier(logger),
+		logger:  logger,
+	}
 }
 
 func (s *storage) healthChecker() health.Checker {
@@ -57,10 +71,11 @@ func (s *storage) prepare(ctx context.Context) bool {
 	}
 
 	s.logger.Info("database migrations applied", "target", s.params.String())
+
 	return true
 }
 
-func (s *storage) close() {
+func (s *storage) Close() {
 	s.db.Close()
 }
 
@@ -77,5 +92,6 @@ func proceed(logger *slog.Logger, err error) bool {
 	if errors.As(err, &failure) {
 		fatal(logger, failure.Message, failure.Err)
 	}
+
 	return false
 }

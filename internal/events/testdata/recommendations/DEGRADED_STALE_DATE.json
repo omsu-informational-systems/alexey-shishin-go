@@ -1,0 +1,11 @@
+{
+  "Signal": "HOLD",
+  "Confidence": 0,
+  "SuggestedQuantity": 0,
+  "DataQuality": "DEGRADED",
+  "Reason": "дата свечи 2026-11-30 старше текущей даты серии 2026-12-01",
+  "Metadata": {
+    "rule": "DEGRADED_STALE_DATE",
+    "strategy": "vwap-reversion"
+  }
+}

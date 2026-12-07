@@ -28,5 +28,6 @@ func (c *HealthChecker) Check(ctx context.Context) (health.Status, string) {
 	if err := c.db.Ping(ctx); err != nil {
 		return health.StatusDOWN, unavailableDetails
 	}
+
 	return health.StatusUP, ""
 }

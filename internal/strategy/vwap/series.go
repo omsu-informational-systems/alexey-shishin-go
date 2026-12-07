@@ -6,11 +6,6 @@ import (
 	"github.com/omsu-informational-systems/alexey-shishin/internal/strategy"
 )
 
-type seriesKey struct {
-	runID  string
-	ticker string
-}
-
 type dayState struct {
 	initialized    bool
 	tradingDate    string

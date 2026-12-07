@@ -32,9 +32,11 @@ func (p *scriptedPing) ping(context.Context) error {
 	if p.onCall != nil {
 		p.onCall()
 	}
+
 	if p.calls <= p.failures {
 		return p.failWith
 	}
+
 	return nil
 }
 
@@ -48,7 +50,9 @@ func (s *recordedSleeps) sleep(_ context.Context, d time.Duration) error {
 	if len(s.durations) >= s.limit {
 		return errSleepLimit
 	}
+
 	s.durations = append(s.durations, d)
+
 	return s.err
 }
 
@@ -72,29 +76,35 @@ func TestAwaitRetriesTransientFailuresUntilDatabaseIsReady(t *testing.T) {
 		"eof":                            io.EOF,
 		"unexpected eof":                 io.ErrUnexpectedEOF,
 	}
+
 	const failures = 3
+
 	for name, cause := range cases {
 		t.Run(name, func(t *testing.T) {
 			var logs bytes.Buffer
+
 			ping := &scriptedPing{failures: failures, failWith: cause}
 			sleeps := &recordedSleeps{limit: 10}
 
 			err := newWaiter(&logs, ping, sleeps).await(context.Background())
-
 			if err != nil {
 				t.Fatalf("expected the wait to succeed once the database answers, got %v", err)
 			}
+
 			if ping.calls != failures+1 {
 				t.Fatalf("expected %d ping calls, got %d", failures+1, ping.calls)
 			}
+
 			if got := strings.Count(logs.String(), "postgres unavailable, retrying"); got != failures {
 				t.Fatalf("expected %d retry warnings, got %d in %q", failures, got, logs.String())
 			}
+
 			for attempt, got := range sleeps.durations {
 				if want := retry.Backoff(attempt+1, awaitBackoffMin, awaitBackoffMax); got != want {
 					t.Fatalf("attempt %d: expected backoff %v, got %v", attempt+1, want, got)
 				}
 			}
+
 			if len(sleeps.durations) != failures {
 				t.Fatalf("expected %d backoff sleeps, got %d", failures, len(sleeps.durations))
 			}
@@ -112,6 +122,7 @@ func TestAwaitReturnsPermanentFailureImmediatelyWithoutRetry(t *testing.T) {
 	for name, cause := range cases {
 		t.Run(name, func(t *testing.T) {
 			var logs bytes.Buffer
+
 			ping := &scriptedPing{failures: 1000, failWith: cause}
 			sleeps := &recordedSleeps{limit: 3}
 
@@ -120,12 +131,15 @@ func TestAwaitReturnsPermanentFailureImmediatelyWithoutRetry(t *testing.T) {
 			if !errors.Is(err, cause) {
 				t.Fatalf("expected the permanent cause to be returned, got %v", err)
 			}
+
 			if ping.calls != 1 {
 				t.Fatalf("expected a single ping call, got %d", ping.calls)
 			}
+
 			if len(sleeps.durations) != 0 {
 				t.Fatalf("expected no backoff sleep, got %v", sleeps.durations)
 			}
+
 			if strings.Contains(logs.String(), "retrying") {
 				t.Fatalf("did not expect a retry warning, got %q", logs.String())
 			}
@@ -135,15 +149,18 @@ func TestAwaitReturnsPermanentFailureImmediatelyWithoutRetry(t *testing.T) {
 
 func TestAwaitReportsContextErrorWhenCancelledDuringPing(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
+
 	var logs bytes.Buffer
+
 	ping := &scriptedPing{failures: 1000, failWith: context.Canceled, onCall: cancel}
 	sleeps := &recordedSleeps{limit: 3}
 
 	err := newWaiter(&logs, ping, sleeps).await(ctx)
 
-	if err != ctx.Err() {
+	if !errors.Is(err, ctx.Err()) {
 		t.Fatalf("expected the bare context error, got %v", err)
 	}
+
 	if ping.calls != 1 || len(sleeps.durations) != 0 {
 		t.Fatalf("expected one ping and no sleep, got %d pings and %d sleeps", ping.calls, len(sleeps.durations))
 	}
@@ -151,6 +168,7 @@ func TestAwaitReportsContextErrorWhenCancelledDuringPing(t *testing.T) {
 
 func TestAwaitStopsWhenContextIsCancelledDuringBackoff(t *testing.T) {
 	var logs bytes.Buffer
+
 	ping := &scriptedPing{failures: 1000, failWith: io.EOF}
 	sleeps := &recordedSleeps{limit: 3, err: context.Canceled}
 
@@ -159,6 +177,7 @@ func TestAwaitStopsWhenContextIsCancelledDuringBackoff(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected the cancelled wait to return the context error, got %v", err)
 	}
+
 	if ping.calls != 1 {
 		t.Fatalf("expected the wait to stop after the interrupted sleep, got %d pings", ping.calls)
 	}

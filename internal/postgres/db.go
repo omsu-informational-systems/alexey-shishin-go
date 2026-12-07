@@ -28,12 +28,14 @@ func Open(ctx context.Context, params Params) (*DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("postgres: parse connection settings: %w", params.redact(err))
 	}
+
 	config.ConnConfig.ConnectTimeout = connectTimeout
 
 	pool, err := pgxpool.NewWithConfig(ctx, config)
 	if err != nil {
 		return nil, fmt.Errorf("postgres: open pool: %w", params.redact(err))
 	}
+
 	return &DB{pool: pool, params: params}, nil
 }
 
@@ -44,9 +46,11 @@ func (d *DB) Pool() *pgxpool.Pool {
 func (d *DB) Ping(ctx context.Context) error {
 	pingCtx, cancel := context.WithTimeout(ctx, pingTimeout)
 	defer cancel()
+
 	if err := d.pool.Ping(pingCtx); err != nil {
 		return d.params.redact(err)
 	}
+
 	return nil
 }
 
@@ -61,6 +65,7 @@ func (d *DB) AwaitReady(ctx context.Context, logger *slog.Logger) error {
 		logger: logger,
 		target: d.params.String(),
 	}
+
 	return waiter.await(ctx)
 }
 
@@ -77,9 +82,11 @@ func (w readinessWaiter) await(ctx context.Context) error {
 		if err == nil {
 			return nil
 		}
+
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+
 		if !isUnavailable(err) {
 			return fmt.Errorf("postgres: await ready: %w", err)
 		}
@@ -89,6 +96,7 @@ func (w readinessWaiter) await(ctx context.Context) error {
 			"target", w.target,
 			"error", err.Error(),
 		)
+
 		if sleepErr := w.sleep(ctx, retry.Backoff(attempt, awaitBackoffMin, awaitBackoffMax)); sleepErr != nil {
 			return sleepErr
 		}

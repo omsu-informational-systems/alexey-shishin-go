@@ -1,0 +1,11 @@
+{
+  "Signal": "HOLD",
+  "Confidence": 0,
+  "SuggestedQuantity": 0,
+  "DataQuality": "DEGRADED",
+  "Reason": "некорректные данные свечи: vwap: parse close: not a number: \"not-a-number\"",
+  "Metadata": {
+    "rule": "DEGRADED_INPUT",
+    "strategy": "vwap-reversion"
+  }
+}

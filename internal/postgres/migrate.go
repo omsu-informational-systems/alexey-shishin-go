@@ -32,7 +32,9 @@ func migrationConnConfig(params Params) (*pgx.ConnConfig, error) {
 	if err != nil {
 		return nil, fmt.Errorf("postgres: parse connection settings: %w", params.redact(err))
 	}
+
 	connConfig.ConnectTimeout = connectTimeout
+
 	return connConfig, nil
 }
 
@@ -41,26 +43,32 @@ func NewMigrator(params Params) (*Migrator, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	db := stdlib.OpenDB(*connConfig)
 
 	driver, err := pgxmigrate.WithInstance(db, &pgxmigrate.Config{})
 	if err != nil {
 		closeQuietly(db)
+
 		return nil, classifyMigration("migration driver", params.redact(err))
 	}
 
 	source, err := iofs.New(migrationsFS, migrationsDir)
 	if err != nil {
 		closeQuietly(db)
+
 		return nil, fmt.Errorf("postgres: migration source: %w", err)
 	}
 
 	instance, err := migrate.NewWithInstance(sourceName, source, databaseDriverID, driver)
 	if err != nil {
 		_ = source.Close()
+
 		closeQuietly(db)
+
 		return nil, fmt.Errorf("postgres: migration setup: %w", params.redact(err))
 	}
+
 	return &Migrator{migrate: instance, params: params}, nil
 }
 
@@ -72,6 +80,7 @@ func (m *Migrator) Up() error {
 	if err := m.migrate.Up(); err != nil && !errors.Is(err, migrate.ErrNoChange) {
 		return classifyMigration("migrate up", m.params.redact(err))
 	}
+
 	return nil
 }
 
@@ -79,6 +88,7 @@ func (m *Migrator) Down() error {
 	if err := m.migrate.Down(); err != nil && !errors.Is(err, migrate.ErrNoChange) {
 		return fmt.Errorf("postgres: migrate down: %w", m.params.redact(err))
 	}
+
 	return nil
 }
 
@@ -87,11 +97,13 @@ func (m *Migrator) Version() (uint, bool, error) {
 	if err != nil {
 		return 0, false, fmt.Errorf("postgres: migration version: %w", m.params.redact(err))
 	}
+
 	return version, dirty, nil
 }
 
 func (m *Migrator) Close() error {
 	sourceErr, databaseErr := m.migrate.Close()
+
 	return errors.Join(sourceErr, databaseErr)
 }
 
@@ -101,5 +113,6 @@ func Migrate(params Params) error {
 		return err
 	}
 	defer func() { _ = migrator.Close() }()
+
 	return migrator.Up()
 }

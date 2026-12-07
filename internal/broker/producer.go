@@ -43,6 +43,7 @@ func NewKafkaProducer(params ProducerParams) *KafkaProducer {
 	if batchTimeout <= 0 {
 		batchTimeout = defaultBatchTimeout
 	}
+
 	writer := &kafka.Writer{
 		Addr:                   kafka.TCP(params.Brokers...),
 		Transport:              params.Transport,
@@ -53,6 +54,7 @@ func NewKafkaProducer(params ProducerParams) *KafkaProducer {
 		BatchTimeout:           batchTimeout,
 		ErrorLogger:            errorLogger(params.Logger, params.Liveness, "producer", ""),
 	}
+
 	return newKafkaProducer(writer, params.Logger, params.Liveness, params.MaxAttempts, params.BackoffMin, params.BackoffMax)
 }
 
@@ -60,6 +62,7 @@ func newKafkaProducer(writer messageWriter, logger *slog.Logger, liveness livene
 	if maxAttempts <= 0 {
 		maxAttempts = defaultMaxAttempts
 	}
+
 	return &KafkaProducer{
 		writer:      writer,
 		maxAttempts: maxAttempts,
@@ -74,6 +77,7 @@ func (p *KafkaProducer) log() *slog.Logger {
 	if p.logger != nil {
 		return p.logger
 	}
+
 	return slog.Default()
 }
 
@@ -90,6 +94,7 @@ func (p *KafkaProducer) Produce(ctx context.Context, topic, key string, event ev
 		lastErr = p.writer.WriteMessages(ctx, msg)
 		if lastErr == nil {
 			recordIfSet(p.liveness, nil)
+
 			return nil
 		}
 
@@ -104,13 +109,16 @@ func (p *KafkaProducer) Produce(ctx context.Context, topic, key string, event ev
 		if attempt == p.maxAttempts {
 			break
 		}
+
 		if sleepErr := retry.SleepOrDone(ctx, retry.Backoff(attempt, p.backoffMin, p.backoffMax)); sleepErr != nil {
 			lastErr = sleepErr
+
 			break
 		}
 	}
 
 	recordIfSet(p.liveness, lastErr)
+
 	return fmt.Errorf("broker: produce to %s after %d attempts: %w", topic, p.maxAttempts, lastErr)
 }
 

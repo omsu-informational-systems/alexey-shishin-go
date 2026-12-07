@@ -3,12 +3,12 @@ package ledger
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"strings"
 	"testing"
 
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/strategy"
 )
 
@@ -29,15 +29,17 @@ func (f *fakeStateRestorer) Restore(snapshot strategy.StateSnapshot) error {
 	if snapshot.Key.Ticker == f.failOn {
 		return errBoom
 	}
+
 	f.restored = append(f.restored, snapshot)
+
 	return nil
 }
 
 func stateRecordFor(ticker string) StateRecord {
 	return StateRecord{
-		Key:      strategy.SeriesKey{RunID: "run-1", Ticker: ticker},
+		Key:      market.SeriesKey{RunID: "run-1", Ticker: ticker},
 		Strategy: "vwap-reversion",
-		State:    json.RawMessage(`{"version":1}`),
+		State:    testState{name: "vwap-reversion", data: []byte(`{"version":1}`)},
 	}
 }
 
@@ -58,12 +60,16 @@ func TestRestorerRestoresEverySeriesAndLastSequenceNumber(t *testing.T) {
 	if len(state.restored) != 2 {
 		t.Fatalf("expected 2 restored series, got %d", len(state.restored))
 	}
-	if string(state.restored[0].Data) != `{"version":1}` || state.restored[0].Strategy != "vwap-reversion" {
+
+	restoredState, ok := state.restored[0].State.(testState)
+	if !ok || string(restoredState.data) != `{"version":1}` || state.restored[0].Strategy != "vwap-reversion" {
 		t.Fatalf("unexpected snapshot passed to Restore: %+v", state.restored[0])
 	}
+
 	if len(seq.calls) != 1 || seq.calls[0] != 77 {
 		t.Fatalf("expected last sequence number 77 to be restored, got %v", seq.calls)
 	}
+
 	out := logs.String()
 	for _, want := range []string{"strategy state restored", "series=2", "skipped=0", "lastProcessedSequenceNumber=77"} {
 		if !strings.Contains(out, want) {
@@ -84,6 +90,7 @@ func TestRestorerSkipsBrokenRecordAndCountsIt(t *testing.T) {
 	if len(state.restored) != 2 {
 		t.Fatalf("expected the two healthy series to be restored, got %d", len(state.restored))
 	}
+
 	out := logs.String()
 	if !strings.Contains(out, "series=2") || !strings.Contains(out, "skipped=1") || !strings.Contains(out, "level=WARN") {
 		t.Fatalf("expected series=2 skipped=1 and a warn, got %q", out)
@@ -101,6 +108,7 @@ func TestRestorerOnEmptyDatabaseLogsZeroSeries(t *testing.T) {
 	if len(seq.calls) != 0 {
 		t.Fatalf("expected no sequence restore on an empty database, got %v", seq.calls)
 	}
+
 	out := logs.String()
 	if !strings.Contains(out, "strategy state restored") || !strings.Contains(out, "series=0") || !strings.Contains(out, "skipped=0") {
 		t.Fatalf("expected the restored log with series=0, got %q", out)
