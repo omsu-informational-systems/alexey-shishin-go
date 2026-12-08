@@ -75,6 +75,10 @@ func validateRecommendationSpec(spec RecommendationSpec) error {
 		return fmt.Errorf("strategy: recommendation sequenceNumber negative: %d", spec.SequenceNumber)
 	}
 
+	if spec.Decision.isZero() {
+		return errors.New("strategy: recommendation decision must not be zero")
+	}
+
 	return nil
 }
 

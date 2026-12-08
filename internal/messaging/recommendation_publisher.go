@@ -35,11 +35,19 @@ func (p *RecommendationPublisher) Publish(
 	topic, key string,
 	recommendation strategy.Recommendation,
 ) error {
-	return p.Producer.Produce(ctx, topic, key, p.envelopeOf(&recommendation))
+	payload := p.payloadOf(&recommendation, recommendation.Decision())
+	envelope := p.envelopeOf(&recommendation, payload)
+
+	if err := validateRecommendationEnvelope(&envelope, &payload, &p.Identity); err != nil {
+		return err
+	}
+
+	return p.Producer.Produce(ctx, topic, key, envelope)
 }
 
-func (p *RecommendationPublisher) envelopeOf(r *strategy.Recommendation) events.Envelope {
-	decision := r.Decision()
+func (*RecommendationPublisher) envelopeOf(
+	r *strategy.Recommendation, payload recommendationevents.RecommendationCreatedPayload,
+) events.Envelope {
 	causationID := r.CausationID()
 
 	return events.Envelope{
@@ -50,7 +58,7 @@ func (p *RecommendationPublisher) envelopeOf(r *strategy.Recommendation) events.
 		CorrelationID: r.CorrelationID(),
 		CausationID:   &causationID,
 		Producer:      r.Producer(),
-		Payload:       p.payloadOf(r, decision),
+		Payload:       payload,
 	}
 }
 

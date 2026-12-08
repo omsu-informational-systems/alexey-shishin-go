@@ -86,6 +86,10 @@ func NewClose(
 	)
 }
 
+func (d Decision) isZero() bool {
+	return d.signal == ""
+}
+
 func (d Decision) Signal() Signal {
 	return d.signal
 }

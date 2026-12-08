@@ -129,3 +129,14 @@ func TestNewRecommendationNegativeSequenceNumber(t *testing.T) {
 		t.Fatal("expected error for negative sequenceNumber")
 	}
 }
+
+func TestNewRecommendationRejectsZeroDecision(t *testing.T) {
+	t.Parallel()
+
+	spec := validRecommendationSpec(t)
+
+	spec.Decision = strategy.Decision{}
+	if _, err := strategy.NewRecommendation(spec); err == nil {
+		t.Fatal("expected error for zero decision")
+	}
+}

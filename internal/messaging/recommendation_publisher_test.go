@@ -4,12 +4,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/omsu-informational-systems/alexey-shishin/internal/account"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/account/accounttest"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/events"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/events/recommendationevents"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/messaging"
@@ -163,6 +166,57 @@ func TestNewRecommendationPublisherRejectsNilProducer(t *testing.T) {
 
 	if _, err := messaging.NewRecommendationPublisher(nil, account.Identity{}); err == nil {
 		t.Fatal("expected an error for a nil producer")
+	}
+}
+
+func TestRecommendationPublisherRejectsInvalidEnvelopeWithoutProducing(t *testing.T) {
+	t.Parallel()
+
+	sample := loadWireSample(t)
+	rec := recommendationFromEnvelope(t, &sample.env, sample.payload)
+	foreign := accounttest.IdentityWith(account.IdentitySpec{
+		SecretKey:   "foreign-secret",
+		AccountID:   "intruder-account",
+		ServiceName: sample.env.Producer,
+	})
+
+	producer := &fakeRawProducer{}
+	publisher := &messaging.RecommendationPublisher{Producer: producer, Identity: foreign}
+
+	err := publisher.Publish(context.Background(), "topic", "key", rec)
+
+	var invalid *messaging.InvalidRecommendationError
+	if !errors.As(err, &invalid) {
+		t.Fatalf("expected *InvalidRecommendationError, got %v", err)
+	}
+
+	if len(producer.produced) != 0 {
+		t.Fatalf("expected no Produce call, got %d", len(producer.produced))
+	}
+
+	for _, forbidden := range []string{"foreign-secret", "intruder-account", sample.payload.SecretKey} {
+		if strings.Contains(err.Error(), forbidden) {
+			t.Fatalf("error leaked %q: %s", forbidden, err.Error())
+		}
+	}
+}
+
+func TestRecommendationPublisherPropagatesProducerErrorUnchanged(t *testing.T) {
+	t.Parallel()
+
+	sample := loadWireSample(t)
+	rec := recommendationFromEnvelope(t, &sample.env, sample.payload)
+	producer := &fakeRawProducer{err: dummyError{}}
+	publisher := &messaging.RecommendationPublisher{Producer: producer, Identity: sample.identity}
+
+	err := publisher.Publish(context.Background(), "topic", "key", rec)
+	if !errors.Is(err, dummyError{}) {
+		t.Fatalf("expected the producer error, got %v", err)
+	}
+
+	var invalid *messaging.InvalidRecommendationError
+	if errors.As(err, &invalid) {
+		t.Fatalf("a producer failure must not be reported as a validation failure: %v", err)
 	}
 }
 
