@@ -80,6 +80,35 @@ func TestLoadAllowsOverridingRecommendationCreatedTopic(t *testing.T) {
 	}
 }
 
+func TestLoadDefaultsRecommendationResultTopic(t *testing.T) {
+	t.Parallel()
+
+	cfg, err := config.LoadFrom(lookupOf(requiredEnv()))
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	if cfg.TopicRecommendationResult != "strategy.recommendation.result" {
+		t.Fatalf("expected default recommendation result topic, got %q", cfg.TopicRecommendationResult)
+	}
+}
+
+func TestLoadAllowsOverridingRecommendationResultTopic(t *testing.T) {
+	t.Parallel()
+
+	env := requiredEnv()
+	env["TOPIC_RECOMMENDATION_RESULT"] = "custom.recommendation.result"
+
+	cfg, err := config.LoadFrom(lookupOf(env))
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	if cfg.TopicRecommendationResult != "custom.recommendation.result" {
+		t.Fatalf("expected overridden topic, got %q", cfg.TopicRecommendationResult)
+	}
+}
+
 func TestLoadEachRequiredVarMissingNamesItInError(t *testing.T) {
 	t.Parallel()
 
@@ -192,7 +221,7 @@ func TestLoadTreatsWhitespaceOnlyKafkaCredentialsAsMissing(t *testing.T) {
 	}
 }
 
-func TestLoadDefaultsRecommendationMaxCandleAgeTo20Seconds(t *testing.T) {
+func TestLoadDefaultsRecommendationMaxCandleAgeTo50Seconds(t *testing.T) {
 	t.Parallel()
 
 	cfg, err := config.LoadFrom(lookupOf(requiredEnv()))
@@ -200,8 +229,8 @@ func TestLoadDefaultsRecommendationMaxCandleAgeTo20Seconds(t *testing.T) {
 		t.Fatalf("expected no error, got %v", err)
 	}
 
-	if cfg.RecommendationMaxCandleAge != 20*time.Second {
-		t.Fatalf("expected default 20s, got %v", cfg.RecommendationMaxCandleAge)
+	if cfg.RecommendationMaxCandleAge != 50*time.Second {
+		t.Fatalf("expected default 50s, got %v", cfg.RecommendationMaxCandleAge)
 	}
 }
 

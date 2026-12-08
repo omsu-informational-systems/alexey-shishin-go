@@ -24,6 +24,7 @@ type Config struct {
 	TopicRegistrationResult    string
 	TopicHeartbeat             string
 	TopicRecommendationCreated string
+	TopicRecommendationResult  string
 
 	RecommendationMaxCandleAge time.Duration
 
@@ -68,8 +69,9 @@ const (
 	defaultTopicRegistrationResult    = "account.registration.result"
 	defaultTopicHeartbeat             = "account.service.heartbeat"
 	defaultTopicRecommendationCreated = "strategy.recommendation.created"
+	defaultTopicRecommendationResult  = "strategy.recommendation.result"
 
-	defaultRecommendationMaxCandleAge = 20 * time.Second
+	defaultRecommendationMaxCandleAge = 50 * time.Second
 
 	defaultVWAPWindow         = 30
 	defaultVWAPMinCandles     = 10
@@ -90,9 +92,13 @@ func Load() (Config, error) {
 }
 
 func loadConfig(lookup lookupFunc) (Config, error) {
-	cfg := loadOptionalFields(lookup)
+	version, err := loadServiceVersion(lookup)
+	if err != nil {
+		return Config{}, err
+	}
 
-	var err error
+	cfg := loadOptionalFields(lookup)
+	cfg.ServiceVersion = version
 
 	if cfg.KafkaBootstrapServers, err = loadBootstrapServers(lookup); err != nil {
 		return Config{}, err
@@ -122,14 +128,14 @@ func loadConfig(lookup lookupFunc) (Config, error) {
 
 func loadOptionalFields(lookup lookupFunc) Config {
 	return Config{
-		Port:           getEnv(lookup, "PORT", defaultPort),
-		ServiceName:    getEnv(lookup, "SERVICE_NAME", defaultServiceName),
-		ServiceVersion: getEnv(lookup, "SERVICE_VERSION", defaultServiceVersion),
+		Port:        getEnv(lookup, "PORT", defaultPort),
+		ServiceName: getEnv(lookup, "SERVICE_NAME", defaultServiceName),
 
 		TopicRegistrationRequest:   getEnv(lookup, "TOPIC_REGISTRATION_REQUEST", defaultTopicRegistrationRequest),
 		TopicRegistrationResult:    getEnv(lookup, "TOPIC_REGISTRATION_RESULT", defaultTopicRegistrationResult),
 		TopicHeartbeat:             getEnv(lookup, "TOPIC_HEARTBEAT", defaultTopicHeartbeat),
 		TopicRecommendationCreated: getEnv(lookup, "TOPIC_RECOMMENDATION_CREATED", defaultTopicRecommendationCreated),
+		TopicRecommendationResult:  getEnv(lookup, "TOPIC_RECOMMENDATION_RESULT", defaultTopicRecommendationResult),
 
 		Description: getEnv(lookup, "DESCRIPTION", ""),
 	}
