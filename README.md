@@ -42,7 +42,7 @@
 | ---------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------- |
 | `PORT`                       | TCP-порт HTTP-сервера                                                                             | `8080`                                |
 | `SERVICE_NAME`               | Имя сервиса в ответе `/health` и в событиях регистрации                                           | `vwap-reversion`                      |
-| `SERVICE_VERSION`            | Версия (SemVer) в ответе `/health`                                                                | `0.1.0`                               |
+| `SERVICE_VERSION`            | Версия в ответе `/health` и в `metadata.appVersion` heartbeat: строгий SemVer 2.0.0 без префикса `v` (см. «Версия сервиса») | `0.1.0`                               |
 | `KAFKA_BOOTSTRAP_SERVERS`    | Адрес(а) брокера, через запятую                                                                   | — (обязательна, секрет платформы)     |
 | `KAFKA_USERNAME`             | Логин SASL\_SSL/SCRAM-SHA-256                                                                     | — (обязательна, секрет)               |
 | `KAFKA_PASSWORD`             | Пароль SASL\_SSL/SCRAM-SHA-256                                                                    | — (обязательна, секрет)               |
@@ -52,7 +52,8 @@
 | `TOPIC_REGISTRATION_RESULT`  | Топик результата регистрации                                                                      | `account.registration.result`         |
 | `TOPIC_HEARTBEAT`            | Топик heartbeat                                                                                   | `account.service.heartbeat`           |
 | `TOPIC_RECOMMENDATION_CREATED` | Топик созданных рекомендаций | `strategy.recommendation.created`     |
-| `RECOMMENDATION_MAX_CANDLE_AGE` | Максимальный возраст свечи (Go duration, например `20s`) | `20s`                                 |
+| `TOPIC_RECOMMENDATION_RESULT` | Топик результатов рекомендаций; сервис только читает его | `strategy.recommendation.result`      |
+| `RECOMMENDATION_MAX_CANDLE_AGE` | Максимальный возраст свечи (Go duration, например `45s`) | `50s`                                 |
 | `VWAP_WINDOW`                | Ёмкость окна свечей `N` на пару `runId` + тикер в пределах торговой даты, целое не меньше 2          | `30`                                  |
 | `VWAP_MIN_CANDLES`           | Минимум свечей текущей даты для расчёта `M`, целое от 2 до `VWAP_WINDOW` | `10`                                  |
 | `VWAP_ENTRY_DEVIATION`       | Порог входа: доля отклонения `close` от VWAP, при которой открывается позиция (`0.002` = 0,2 %), больше 0 | `0.002`                               |
@@ -82,6 +83,21 @@
 
 Пример (имена переменных без секретных значений) — в `.env.example`. Секреты
 в Git не хранятся.
+
+## Версия сервиса
+
+`SERVICE_VERSION` — строгий SemVer 2.0.0: `MAJOR.MINOR.PATCH` и необязательные
+`-prerelease` и `+build`, без ведущего `v`. Пробелы по краям отбрасываются, пустое или
+не заданное значение даёт `0.1.0`. Допустимы `1.2.3`, `1.2.3-rc.1`, `1.2.3+build.5`;
+недопустимы `v1.2.3`, `1.2`, `01.2.3`, `1.2.3-`, `latest`.
+
+С недопустимым значением сервис не стартует: в журнале запись «config load failed» с
+именем `SERVICE_VERSION` и самим значением, процесс выходит с кодом 1. В compose с
+`restart: unless-stopped` это рестарт-цикл, пока значение в `.env` не исправлено.
+
+Git-тег вида `vX.Y.Z` нужно обрезать до `X.Y.Z` до передачи в `SERVICE_VERSION` или в
+`--build-arg SERVICE_VERSION` при сборке образа: префикс `v` не принимается. Версия
+попадает в поле `version` ответа `/health` и в `metadata.appVersion` heartbeat.
 
 ## Сборка и запуск без IDE
 
@@ -149,6 +165,46 @@ curl -i localhost:8080/health
 
 `/health` доступен без заголовка `Authorization`.
 
+## Проверка исходящей рекомендации
+
+Перед отправкой в `strategy.recommendation.created` каждая рекомендация проходит
+проверку формата сообщения платформы (`internal/messaging`): тип события, версия схемы,
+связь с исходной свечой, совпадение `producer`, `accountId`, `strategyId` и `groupId` с
+регистрацией, допустимые `signal`, `confidence`, `suggestedQuantity` и `dataQuality`,
+непустые обязательные поля, `metadata` как объект. Сообщение, не прошедшее проверку, не
+отправляется и не повторяется: в журнале ошибка «recommendation publish failed», позиция
+чтения свечи не фиксируется, а строка в таблице `recommendations` остаётся
+неопубликованной (`published_at IS NULL`, риск `R-29` в
+[docs/requirements.md](docs/requirements.md)). Текст ошибки называет только поля и
+правила, без значений: `secretKey` в журнал не попадает.
+
+## Результаты рекомендаций
+
+Сервис читает `strategy.recommendation.result` (`TOPIC_RECOMMENDATION_RESULT`) отдельной
+группой `<KAFKA_GROUP_ID>.recommendation-results`. Тема общая для всех студентов
+(около 152 877 сообщений на замере 2026-12-07), поэтому чтение начинается с конца темы,
+историю сервис не читает; позиция фиксируется пакетно, раз в 2 с.
+
+Результат со своими `accountId` и `strategyId` попадает в журнал записью
+«recommendation result received»: `eventId`, `causationId`, `recommendationId`,
+`sourceEventId`, `runId`, `ticker`, `sequenceNumber`, `recommendationStatus`,
+`statusReason`, `accountSignal`, при наличии `accountExecution` — `executionStatus`,
+`executionSide`, `executionQuantity`, а также счётчики `accepted` и `notAccepted` с
+начала процесса (в памяти, при перезапуске обнуляются). `recommendationStatus` — открытое
+значение: гарантирован только `ACCEPTED`, всё остальное идёт в `notAccepted`. Чужие и неразобранные результаты
+пропускаются без записи. Неразобранные, нераспознанные и не прошедшие проверку
+результаты дополнительно считаются в `Skipped` (`Tally()`, в памяти, при перезапуске
+обнуляется), в журнал этот счётчик не пишется. Состояние стратегии результаты не меняют,
+в БД не сохраняются.
+
+Компонента в `/health` у читателя результатов нет, heartbeat не менялся: сбой чтения
+виден только в журнале. Пока тема недоступна, при старте повторяется предупреждение
+«kafka topic check failed, retrying» (читатель ждёт тему без ограничения по числу
+попыток и стартует, когда она появилась); после старта сбой чтения даёт предупреждение
+«recommendation result fetch failed, retrying». Позиция фиксируется пакетно, поэтому
+сбой commit виден как предупреждение «kafka client error» с `role=consumer`. Свечи,
+регистрация и heartbeat от читателя не зависят.
+
 ## Состояние и восстановление
 
 В PostgreSQL хранятся свечи, рекомендации, конверт и состояние серий `run_id` + `ticker`.
@@ -185,7 +241,7 @@ select count(*) as unpublished from recommendations where published_at is null;
 ```
 
 Ожидается: дублей нет, `orphans` равно 0, `unpublished` равно 0 (кроме случаев из
-[«Сброса состояния»](docs/requirements.md#сброс-состояния) и рисков `R-23`, `R-24`).
+[«Сброса состояния»](docs/requirements.md#сброс-состояния) и рисков `R-23`, `R-24`, `R-29`).
 
 Сброс состояния: `docker compose down -v` удаляет том `pgdata` целиком; точечный сброс
 по `run_id` описан в [«Сбросе состояния»](docs/requirements.md#сброс-состояния).

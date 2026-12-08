@@ -2,7 +2,7 @@
   "title": "vwap-reversion — контекст",
   "level": "context",
   "lang": "ru",
-  "note": "Каждая свежая валидная свеча market.candle.closed даёт рекомендацию BUY, SELL или HOLD в strategy.recommendation.created (стрелка 4); устаревшая свеча без публикации, но обновляет окно",
+  "note": "Каждая свежая валидная свеча market.candle.closed даёт рекомендацию BUY, SELL или HOLD в strategy.recommendation.created (стрелка 4); устаревшая свеча без публикации, но обновляет окно; результаты платформы по рекомендациям (strategy.recommendation.result) только читаются и логируются",
   "layers": [
     {"label": "Люди", "nodes": ["curator", "student"]},
     {"label": "Система", "nodes": ["service"]},
@@ -24,7 +24,7 @@
      "description": "Читает задания вручную через GET /api/public/practice-assignments; код сервиса этот API не вызывает",
      "protocol": "HTTPS, Basic Auth"},
     {"from": "service", "to": "platform", "label": "Пишет и читает топики Kafka", "tech": "JSON/Kafka",
-     "description": "Пишет account.registration.request, account.service.heartbeat и strategy.recommendation.created (ключ — eventId свечи); читает account.registration.result и CANDLE_TOPIC (market.candle.closed)",
+     "description": "Пишет account.registration.request, account.service.heartbeat и strategy.recommendation.created (ключ — eventId свечи); читает account.registration.result, CANDLE_TOPIC (market.candle.closed) и strategy.recommendation.result (результаты по нашим рекомендациям)",
      "protocol": "Kafka, SASL_SSL + SCRAM-SHA-256"}
   ],
   "layout": {"seed": 1}

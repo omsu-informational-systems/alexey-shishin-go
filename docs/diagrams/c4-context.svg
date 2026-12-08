@@ -1,18 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1985 754" width="1985" height="754" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
-<!-- c4-model sha256:4eecde3a043cdb198693b93eda8cafc06ff82a624918b8532e3b734259e647d6 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2450 770" width="2450" height="770" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<!-- c4-model sha256:42f78dcb8b57c6aee4e833baa8666fb3e46dbbe10a73731fb61c41617bd60369 -->
 <title>vwap-reversion — контекст</title>
 <defs>
 <marker id="m5F5E5A" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,1 L9,5 L0,9 z" fill="#5F5E5A"/></marker>
 </defs>
-<rect width="1985" height="754" fill="#fff"/>
+<rect width="2450" height="770" fill="#fff"/>
 <text x="30" y="30" font-size="18" font-weight="bold" fill="#2C2C2A">vwap-reversion — контекст</text>
 <text x="30" y="50" font-size="11.5" fill="#5F5E5A">Вызывающий сверху, вызываемый снизу: стрелки идут вниз. На стрелке: что делает вызов и [формат/транспорт].</text>
-<text x="30" y="66" font-size="11.5" fill="#5F5E5A">Каждая свежая валидная свеча market.candle.closed даёт рекомендацию BUY, SELL или HOLD в strategy.recommendation.created (стрелка 4); устаревшая свеча без публикации, но обновляет окно</text>
-<g transform="translate(0,86)">
-<rect x="0" y="32" width="1985" height="80" fill="#FAF9F5"/>
+<text x="30" y="66" font-size="11.5" fill="#5F5E5A">Каждая свежая валидная свеча market.candle.closed даёт рекомендацию BUY, SELL или HOLD в strategy.recommendation.created (стрелка 4); устаревшая свеча без публикации, но обновляет окно;</text>
+<text x="30" y="82" font-size="11.5" fill="#5F5E5A">результаты платформы по рекомендациям (strategy.recommendation.result) только читаются и логируются</text>
+<g transform="translate(0,102)">
+<rect x="0" y="32" width="2450" height="80" fill="#FAF9F5"/>
 <text x="30" y="76.0" font-size="12.5" font-weight="bold" fill="#5F5E5A">Люди</text>
 <text x="30" y="220.0" font-size="12.5" font-weight="bold" fill="#5F5E5A">Система</text>
-<rect x="0" y="320" width="1985" height="80" fill="#FAF9F5"/>
+<rect x="0" y="320" width="2450" height="80" fill="#FAF9F5"/>
 <text x="30" y="364.0" font-size="12.5" font-weight="bold" fill="#5F5E5A">Внешние системы</text>
 <rect x="420.0" y="40" width="240" height="64" rx="32.0" fill="#FBEAF0" stroke="#993556" stroke-width="1.5"/>
 <text x="540.0" y="70.0" text-anchor="middle" font-size="13" font-weight="bold" fill="#4B1528">Куратор практики</text>
@@ -42,20 +43,20 @@
 <text x="743.0" y="296.0" font-size="11" fill="#2C2C2A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">Пишет и читает топики Kafka</text>
 <text x="743.0" y="309.0" font-size="10" font-weight="bold" fill="#5F5E5A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="start">[JSON/Kafka]</text>
 </g>
-<rect x="30.0" y="509" width="22" height="14" rx="7" fill="#FBEAF0" stroke="#993556"/><text x="59.0" y="520" font-size="11.5" fill="#444441">Пользователь</text>
-<rect x="161.7" y="509" width="22" height="14" rx="3" fill="#E6F1FB" stroke="#185FA5"/><text x="190.7" y="520" font-size="11.5" fill="#444441">Наш сервис</text>
-<rect x="280.2" y="509" width="22" height="14" rx="3" fill="#F1EFE8" stroke="#5F5E5A" stroke-dasharray="4 3"/><text x="309.2" y="520" font-size="11.5" fill="#444441">Внешняя система</text>
-<text x="30" y="568" font-size="14" font-weight="bold" fill="#2C2C2A">Связи</text><line x1="30" y1="578" x2="1955" y2="578" stroke="#B4B2A9"/>
-<text x="30" y="596" font-size="11" fill="#5F5E5A">№</text>
-<text x="70" y="596" font-size="11" fill="#5F5E5A">Кто вызывает → кого</text>
-<text x="418" y="596" font-size="11" fill="#5F5E5A">Что делает</text>
-<text x="1761" y="596" font-size="11" fill="#5F5E5A">Протокол</text>
-<circle cx="38" cy="614" r="8.5" fill="#5F5E5A"/><text x="38" y="617.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">1</text>
-<text x="70" y="618" font-size="12" font-weight="bold" fill="#2C2C2A">Куратор практики → Платформа omsu.7bits.it</text><text x="418" y="618" font-size="12" fill="#2C2C2A">Публикует задания с критериями приёмки и принимает результат</text><text x="1761" y="618" font-size="11" fill="#5F5E5A"></text>
-<circle cx="38" cy="638" r="8.5" fill="#5F5E5A"/><text x="38" y="641.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">2</text>
-<text x="70" y="642" font-size="12" font-weight="bold" fill="#2C2C2A">Студент-оператор → vwap-reversion</text><text x="418" y="642" font-size="12" fill="#2C2C2A">Собирает Docker-образ, запускает сервис с env-переменными, читает агрегированный статус</text><text x="1761" y="642" font-size="11" fill="#5F5E5A">HTTP, GET /health</text>
-<circle cx="38" cy="662" r="8.5" fill="#5F5E5A"/><text x="38" y="665.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">3</text>
-<text x="70" y="666" font-size="12" font-weight="bold" fill="#2C2C2A">Студент-оператор → Платформа omsu.7bits.it</text><text x="418" y="666" font-size="12" fill="#2C2C2A">Читает задания вручную через GET /api/public/practice-assignments; код сервиса этот API не вызывает</text><text x="1761" y="666" font-size="11" fill="#5F5E5A">HTTPS, Basic Auth</text>
-<circle cx="38" cy="686" r="8.5" fill="#5F5E5A"/><text x="38" y="689.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">4</text>
-<text x="70" y="690" font-size="12" font-weight="bold" fill="#2C2C2A">vwap-reversion → Платформа omsu.7bits.it</text><text x="418" y="690" font-size="12" fill="#2C2C2A">Пишет account.registration.request, account.service.heartbeat и strategy.recommendation.created (ключ — eventId свечи); читает account.registration.result и CANDLE_TOPIC (market.candle.closed)</text><text x="1761" y="690" font-size="11" fill="#5F5E5A">Kafka, SASL_SSL + SCRAM-SHA-256</text>
+<rect x="30.0" y="525" width="22" height="14" rx="7" fill="#FBEAF0" stroke="#993556"/><text x="59.0" y="536" font-size="11.5" fill="#444441">Пользователь</text>
+<rect x="161.7" y="525" width="22" height="14" rx="3" fill="#E6F1FB" stroke="#185FA5"/><text x="190.7" y="536" font-size="11.5" fill="#444441">Наш сервис</text>
+<rect x="280.2" y="525" width="22" height="14" rx="3" fill="#F1EFE8" stroke="#5F5E5A" stroke-dasharray="4 3"/><text x="309.2" y="536" font-size="11.5" fill="#444441">Внешняя система</text>
+<text x="30" y="584" font-size="14" font-weight="bold" fill="#2C2C2A">Связи</text><line x1="30" y1="594" x2="2420" y2="594" stroke="#B4B2A9"/>
+<text x="30" y="612" font-size="11" fill="#5F5E5A">№</text>
+<text x="70" y="612" font-size="11" fill="#5F5E5A">Кто вызывает → кого</text>
+<text x="418" y="612" font-size="11" fill="#5F5E5A">Что делает</text>
+<text x="2226" y="612" font-size="11" fill="#5F5E5A">Протокол</text>
+<circle cx="38" cy="630" r="8.5" fill="#5F5E5A"/><text x="38" y="633.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">1</text>
+<text x="70" y="634" font-size="12" font-weight="bold" fill="#2C2C2A">Куратор практики → Платформа omsu.7bits.it</text><text x="418" y="634" font-size="12" fill="#2C2C2A">Публикует задания с критериями приёмки и принимает результат</text><text x="2226" y="634" font-size="11" fill="#5F5E5A"></text>
+<circle cx="38" cy="654" r="8.5" fill="#5F5E5A"/><text x="38" y="657.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">2</text>
+<text x="70" y="658" font-size="12" font-weight="bold" fill="#2C2C2A">Студент-оператор → vwap-reversion</text><text x="418" y="658" font-size="12" fill="#2C2C2A">Собирает Docker-образ, запускает сервис с env-переменными, читает агрегированный статус</text><text x="2226" y="658" font-size="11" fill="#5F5E5A">HTTP, GET /health</text>
+<circle cx="38" cy="678" r="8.5" fill="#5F5E5A"/><text x="38" y="681.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">3</text>
+<text x="70" y="682" font-size="12" font-weight="bold" fill="#2C2C2A">Студент-оператор → Платформа omsu.7bits.it</text><text x="418" y="682" font-size="12" fill="#2C2C2A">Читает задания вручную через GET /api/public/practice-assignments; код сервиса этот API не вызывает</text><text x="2226" y="682" font-size="11" fill="#5F5E5A">HTTPS, Basic Auth</text>
+<circle cx="38" cy="702" r="8.5" fill="#5F5E5A"/><text x="38" y="705.6" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">4</text>
+<text x="70" y="706" font-size="12" font-weight="bold" fill="#2C2C2A">vwap-reversion → Платформа omsu.7bits.it</text><text x="418" y="706" font-size="12" fill="#2C2C2A">Пишет account.registration.request, account.service.heartbeat и strategy.recommendation.created (ключ — eventId свечи); читает account.registration.result, CANDLE_TOPIC (market.candle.closed) и strategy.recommendation.result (результаты по нашим рекомендациям)</text><text x="2226" y="706" font-size="11" fill="#5F5E5A">Kafka, SASL_SSL + SCRAM-SHA-256</text>
 </svg>
