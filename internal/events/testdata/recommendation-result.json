@@ -1,0 +1,47 @@
+{
+  "eventId": "recommendation-result-event-example",
+  "eventType": "strategy.recommendation.result",
+  "schemaVersion": "1.0",
+  "occurredAt": "2026-10-14T08:00:01Z",
+  "correlationId": "run-example-SBER-000051",
+  "causationId": "recommendation-event-example",
+  "producer": "platform-example",
+  "payload": {
+    "recommendationId": "recommendation-example-51",
+    "decisionId": "decision-example",
+    "sourceEventId": "candle-example-51",
+    "runId": "run-example",
+    "strategyId": "hold-ivanov",
+    "accountId": "ivanov-ii",
+    "portfolioId": "ivanov-ii",
+    "groupId": "group-1",
+    "instrument": "SBER",
+    "sequenceNumber": 51,
+    "recommendationStatus": "ACCEPTED",
+    "statusReason": "Recommendation was included in the consensus window.",
+    "accountSignal": "BUY",
+    "accountExecution": {
+      "executionId": "execution-example",
+      "side": "BUY",
+      "quantity": 10,
+      "price": "281.40",
+      "commission": "2.814000",
+      "status": "EXECUTED",
+      "reason": "Executed"
+    },
+    "accountPortfolio": {
+      "cash": "97183.186000",
+      "positionQuantity": 10,
+      "averagePrice": "281.40",
+      "totalValue": "99997.186000",
+      "realizedPnl": "0.00",
+      "unrealizedPnl": "0.00"
+    },
+    "groupDecision": {
+      "decision": "BUY",
+      "quantity": 1,
+      "acceptedRecommendations": 2,
+      "receivedRecommendations": 2
+    }
+  }
+}

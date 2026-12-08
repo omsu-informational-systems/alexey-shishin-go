@@ -58,12 +58,13 @@ type registrarWiring struct {
 
 func (w *registrarWiring) register(ctx context.Context) (registration.Result, error) {
 	registrationReader, err := broker.NewKafkaConsumer(ctx, broker.ConsumerParams{
-		Brokers:  w.cfg.KafkaBootstrapServers,
-		Topic:    w.cfg.TopicRegistrationResult,
-		GroupID:  broker.GroupID(w.cfg.KafkaGroupID, "registration"),
-		Dialer:   w.dialer,
-		Logger:   w.logger,
-		Liveness: w.registrationReaderLiveness,
+		Brokers:     w.cfg.KafkaBootstrapServers,
+		Topic:       w.cfg.TopicRegistrationResult,
+		GroupID:     broker.GroupID(w.cfg.KafkaGroupID, "registration"),
+		Dialer:      w.dialer,
+		Logger:      w.logger,
+		Liveness:    w.registrationReaderLiveness,
+		StartOffset: broker.FirstOffset,
 	})
 	if err != nil {
 		if ctx.Err() == nil {
@@ -122,12 +123,13 @@ type candleWiring struct {
 
 func (w *candleWiring) run(ctx context.Context) {
 	candleReader, err := broker.NewKafkaConsumer(ctx, broker.ConsumerParams{
-		Brokers:  w.cfg.KafkaBootstrapServers,
-		Topic:    w.cfg.CandleTopic,
-		GroupID:  broker.GroupID(w.cfg.KafkaGroupID, "candles"),
-		Dialer:   w.dialer,
-		Logger:   w.logger,
-		Liveness: w.candleReaderLiveness,
+		Brokers:     w.cfg.KafkaBootstrapServers,
+		Topic:       w.cfg.CandleTopic,
+		GroupID:     broker.GroupID(w.cfg.KafkaGroupID, "candles"),
+		Dialer:      w.dialer,
+		Logger:      w.logger,
+		Liveness:    w.candleReaderLiveness,
+		StartOffset: broker.FirstOffset,
 	})
 	if err != nil {
 		if ctx.Err() == nil {
@@ -295,13 +297,18 @@ func setupStrategyDeps(
 	return buildStrategyStack(cfg, logger, persistence, identity, recommendationPublisher)
 }
 
-type serviceAssembly struct {
-	registrarDeps *registrarWiring
-	candleDeps    *candleWiring
-	service       *app.Service
+type readerDeps struct {
+	registrar *registrarWiring
+	candle    *candleWiring
+	result    *resultWiring
 }
 
-func buildRegistrarAndCandleDeps(
+type serviceAssembly struct {
+	readerDeps readerDeps
+	service    *app.Service
+}
+
+func buildReaderDeps(
 	cfg config.Config,
 	logger *slog.Logger,
 	idSource ids.SystemSource,
@@ -311,7 +318,7 @@ func buildRegistrarAndCandleDeps(
 	brokerDeps brokerWiring,
 	strategyDeps strategyWiring,
 	readers *closerSet,
-) (*registrarWiring, *candleWiring) {
+) readerDeps {
 	registrarDeps := &registrarWiring{
 		cfg:                        cfg,
 		logger:                     logger,
@@ -335,7 +342,9 @@ func buildRegistrarAndCandleDeps(
 		retryingHandler:      strategyDeps.retryingHandler,
 	}
 
-	return registrarDeps, candleDeps
+	resultDeps := newResultWiring(cfg, logger, brokerDeps.dialer, identity, readers)
+
+	return readerDeps{registrar: registrarDeps, candle: candleDeps, result: resultDeps}
 }
 
 func buildHeartbeatService(
@@ -346,12 +355,11 @@ func buildHeartbeatService(
 	identity account.Identity,
 	brokerDeps brokerWiring,
 	strategyDeps strategyWiring,
-	registrarDeps *registrarWiring,
-	candleDeps *candleWiring,
+	deps readerDeps,
 ) *app.Service {
 	return &app.Service{
 		Logger:    logger,
-		Registrar: app.RegistrarFunc(registrarDeps.register),
+		Registrar: app.RegistrarFunc(deps.registrar.register),
 		OnRegistered: []app.Runner{
 			&heartbeat.Heartbeat{
 				Producer:        brokerDeps.producer,
@@ -367,7 +375,8 @@ func buildHeartbeatService(
 				Envelopes:       envelopeFactory,
 				IDs:             idSource,
 			},
-			app.RunnerFunc(candleDeps.run),
+			app.RunnerFunc(deps.candle.run),
+			app.RunnerFunc(deps.result.run),
 		},
 	}
 }
@@ -383,15 +392,15 @@ func assembleService(
 	strategyDeps strategyWiring,
 	readers *closerSet,
 ) serviceAssembly {
-	registrarDeps, candleDeps := buildRegistrarAndCandleDeps(
+	deps := buildReaderDeps(
 		cfg, logger, idSource, envelopeFactory, identity, registrationHealth, brokerDeps, strategyDeps, readers,
 	)
 
 	service := buildHeartbeatService(
-		cfg, logger, idSource, envelopeFactory, identity, brokerDeps, strategyDeps, registrarDeps, candleDeps,
+		cfg, logger, idSource, envelopeFactory, identity, brokerDeps, strategyDeps, deps,
 	)
 
-	return serviceAssembly{registrarDeps: registrarDeps, candleDeps: candleDeps, service: service}
+	return serviceAssembly{readerDeps: deps, service: service}
 }
 
 func runServiceAsync(

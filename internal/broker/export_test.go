@@ -36,6 +36,10 @@ func NewTestErrorLogger(logger *slog.Logger, liveness livenessRecorder, role, to
 	return errorLogger(logger, liveness, role, topic)
 }
 
+func ReaderConfigOf(params ConsumerParams) kafka.ReaderConfig {
+	return readerConfig(&params)
+}
+
 func DecodeKafkaMessage(m kafka.Message) Message {
 	return messageFromKafka(m)
 }

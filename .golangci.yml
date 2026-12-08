@@ -159,6 +159,7 @@ linters:
             - "**/internal/candles/**"
             - "**/internal/ledger/**"
             - "**/internal/market/**"
+            - "**/internal/recommendationresult/**"
             - "**/internal/registration/**"
             - "**/internal/strategy/**"
             - "!$test"

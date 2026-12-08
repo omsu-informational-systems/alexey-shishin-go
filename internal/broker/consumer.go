@@ -27,16 +27,45 @@ type messageReader interface {
 	Close() error
 }
 
+type StartOffset int
+
+const (
+	FirstOffset StartOffset = iota + 1
+	LastOffset
+)
+
+func (o StartOffset) kafkaOffset() int64 {
+	if o == LastOffset {
+		return kafka.LastOffset
+	}
+
+	return kafka.FirstOffset
+}
+
 type ConsumerParams struct {
-	Brokers     []string
-	Topic       string
-	GroupID     string
-	Dialer      *kafka.Dialer
-	Logger      *slog.Logger
-	Liveness    livenessRecorder
-	MaxAttempts int
-	BackoffMin  time.Duration
-	BackoffMax  time.Duration
+	Brokers        []string
+	Topic          string
+	GroupID        string
+	Dialer         *kafka.Dialer
+	Logger         *slog.Logger
+	Liveness       livenessRecorder
+	MaxAttempts    int
+	BackoffMin     time.Duration
+	BackoffMax     time.Duration
+	StartOffset    StartOffset
+	CommitInterval time.Duration
+}
+
+func readerConfig(params *ConsumerParams) kafka.ReaderConfig {
+	return kafka.ReaderConfig{
+		Brokers:        params.Brokers,
+		Topic:          params.Topic,
+		GroupID:        params.GroupID,
+		Dialer:         params.Dialer,
+		StartOffset:    params.StartOffset.kafkaOffset(),
+		CommitInterval: params.CommitInterval,
+		ErrorLogger:    errorLogger(params.Logger, params.Liveness, "consumer", params.Topic),
+	}
 }
 
 type KafkaConsumer struct {
@@ -65,14 +94,7 @@ func NewKafkaConsumer(ctx context.Context, params ConsumerParams) (*KafkaConsume
 		return nil, fmt.Errorf("broker: wait for topic %q: %w", params.Topic, err)
 	}
 
-	reader := kafka.NewReader(kafka.ReaderConfig{
-		Brokers:     params.Brokers,
-		Topic:       params.Topic,
-		GroupID:     params.GroupID,
-		Dialer:      params.Dialer,
-		StartOffset: kafka.FirstOffset,
-		ErrorLogger: errorLogger(params.Logger, params.Liveness, "consumer", params.Topic),
-	})
+	reader := kafka.NewReader(readerConfig(&params))
 
 	return newConsumer(
 		reader, params.Topic, params.GroupID, params.Logger, params.Liveness,

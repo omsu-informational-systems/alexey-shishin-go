@@ -239,6 +239,25 @@ func TestCandlesDoesNotImportBrokerEventsMessagingOrAdapters(t *testing.T) {
 	assertNoneImported(t, filepath.Join("..", "candles"), forbidden...)
 }
 
+func TestRecommendationResultDoesNotImportEventsBrokerMessagingOrAdapters(t *testing.T) {
+	t.Parallel()
+
+	forbidden := []string{
+		modulePrefix + "events",
+		modulePrefix + "broker",
+		modulePrefix + "messaging",
+		modulePrefix + "httpserver",
+		modulePrefix + "config",
+		modulePrefix + "postgres",
+		modulePrefix + "ledger",
+		modulePrefix + "strategy",
+		"github.com/segmentio/kafka-go",
+		"github.com/jackc/pgx/v5",
+		"encoding/json",
+	}
+	assertNoneImported(t, filepath.Join("..", "recommendationresult"), forbidden...)
+}
+
 func TestPostgresDoesNotImportStrategy(t *testing.T) {
 	t.Parallel()
 
@@ -497,6 +516,7 @@ func TestStatecodecImportedOnlyFromCmdService(t *testing.T) {
 		filepath.Join("..", "postgres", "postgrestest"),
 		filepath.Join("..", "candles"),
 		filepath.Join("..", "registration"),
+		filepath.Join("..", "recommendationresult"),
 		filepath.Join("..", "app"),
 		filepath.Join("..", "account"),
 		filepath.Join("..", "events"),

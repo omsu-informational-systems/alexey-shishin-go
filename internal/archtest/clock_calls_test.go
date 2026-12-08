@@ -106,6 +106,15 @@ func TestRegistrationAndHeartbeatUseInjectedClockOnly(t *testing.T) {
 	}
 }
 
+func TestRecommendationResultUsesInjectedClockOnly(t *testing.T) {
+	t.Parallel()
+
+	pkgDir := filepath.Join("..", "recommendationresult")
+	if violations := findDirectClockCalls(t, pkgDir, false, nil, nil); len(violations) > 0 {
+		t.Errorf("%s calls time/context deadline APIs directly instead of using clock.Clock: %v", pkgDir, violations)
+	}
+}
+
 var registrationTestHangGuardExemptions = map[string]bool{
 	"waitFor":      true,
 	"next":         true,
