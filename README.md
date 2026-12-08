@@ -265,6 +265,12 @@ POSTGRES_TEST_DSN='postgres://postgres:test@127.0.0.1:55432/postgres?sslmode=dis
 docker stop vwap-it-pg
 ```
 
+CI на каждый push в `main` и каждый pull request гоняет две job'а:
+- **lint**:`golangci-lint fmt --diff` и `golangci-lint run`, версия `v2.15.0`
+- **test**:`go build`, `go vet`, `go test -race`. 
+
+В **test** поднимается service-контейнер `postgres:17-alpine`.
+
 ## Схемы
 
 Диаграммы C4 (источник — JSON-модели, `.svg` рендерится из них и руками не
