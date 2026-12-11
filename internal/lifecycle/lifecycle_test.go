@@ -48,8 +48,8 @@ type fakeReaders struct {
 	recorder *fakeOrderRecorder
 }
 
-func (r *fakeReaders) CloseAll() {
-	r.recorder.record("readers.CloseAll")
+func (r *fakeReaders) CloseConsumers() {
+	r.recorder.record("readers.CloseConsumers")
 }
 
 type fakeProducer struct {
@@ -109,7 +109,7 @@ func TestServeShutdownOrderOnSignal(t *testing.T) {
 		t.Fatalf("fatal must not be called on clean shutdown")
 	}
 
-	want := []string{"server.Shutdown", "stop", "readers.CloseAll", "producer.Close", "persistence.Close"}
+	want := []string{"server.Shutdown", "stop", "readers.CloseConsumers", "producer.Close", "persistence.Close"}
 
 	got := recorder.snapshot()
 	if len(got) != len(want) {

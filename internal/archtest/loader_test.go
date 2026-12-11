@@ -33,14 +33,27 @@ type apiFacts struct {
 }
 
 type packageFacts struct {
-	Path           string
-	Production     map[string]bool
-	Tests          map[string]bool
-	HasTestFile    bool
-	Files          []string
-	API            apiFacts
-	ModuleExported map[string]bool
-	Uses           map[string]map[string]bool
+	Path        string
+	Production  map[string]bool
+	Tests       map[string]bool
+	HasTestFile bool
+	Files       []string
+	API         apiFacts
+	ModuleFile  *moduleFile
+	Uses        map[string]map[string]bool
+}
+
+type moduleFile struct {
+	Exported map[string]bool
+	Imports  map[string]bool
+}
+
+func (m *moduleFile) exports(name string) bool {
+	return m != nil && m.Exported[name]
+}
+
+func (m *moduleFile) imports(importPath string) bool {
+	return m != nil && m.Imports[importPath]
 }
 
 type repository struct {
@@ -190,8 +203,20 @@ func scanFile(t *testing.T, fset *token.FileSet, dir, name string, facts *packag
 	case apiFileName:
 		facts.API = inspectAPI(file)
 	case moduleFileName:
-		facts.ModuleExported = exportedDeclarations(file)
+		facts.ModuleFile = &moduleFile{Exported: exportedDeclarations(file), Imports: fileImports(file)}
 	}
+}
+
+func fileImports(file *ast.File) map[string]bool {
+	imports := map[string]bool{}
+
+	for _, imp := range file.Imports {
+		if value, err := strconv.Unquote(imp.Path.Value); err == nil {
+			imports[value] = true
+		}
+	}
+
+	return imports
 }
 
 func importLocalName(imp *ast.ImportSpec, importPath string) string {

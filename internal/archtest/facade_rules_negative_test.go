@@ -18,7 +18,7 @@ func facadeFacts(path string, files, exported []string, production ...string) pa
 		facts.API.Exported[name] = true
 	}
 
-	facts.ModuleExported = map[string]bool{"New": true}
+	facts.ModuleFile = &moduleFile{Exported: map[string]bool{"New": true}}
 
 	return facts
 }
@@ -44,15 +44,15 @@ func facadeArchitecture() architecture {
 		Specs: []*packageSpec{
 			{Path: "internal/platform/clock", Category: categoryPlatform},
 			{Path: "internal/config", Category: categoryRuntime},
+			{Path: "internal/c", Category: categoryModuleFacade, Module: "c", APIBudget: 3},
+			{Path: "internal/c/internal/impl", Category: categoryModuleInternal, Module: "c"},
+			{Path: "internal/c/ctest", Category: categoryModuleTestSupport, Module: "c"},
+			{Path: "internal/d", Category: categoryModuleFacade, Module: "d", APIBudget: 2},
+			{Path: "internal/d/internal/impl", Category: categoryModuleInternal, Module: "d"},
 			{
-				Path: "internal/c", Category: categoryModule, Module: "c", Contract: true,
-				Facade: true, APIBudget: 3,
+				Path: "cmd/svc", Category: categoryRuntime, NoTestFiles: true,
+				Allow: []string{"internal/c", "internal/d"},
 			},
-			{Path: "internal/c/internal/impl", Category: categoryModule, Module: "c"},
-			{Path: "internal/c/ctest", Category: categoryModule, Module: "c", Contract: true, TestSupport: true},
-			{Path: "internal/d", Category: categoryModule, Module: "d", Contract: true, Facade: true, APIBudget: 2},
-			{Path: "internal/d/internal/impl", Category: categoryModule, Module: "d"},
-			{Path: "cmd/svc", Category: categoryRuntime, NoTestFiles: true, Allow: []string{"internal"}},
 		},
 		Dependencies: map[string][]string{"c": {}, "d": {"c"}},
 		Packages: []packageFacts{
@@ -175,7 +175,9 @@ func TestFacadeRulesRejectViolations(t *testing.T) {
 			name: "facade rule without facades",
 			mutate: func(a *architecture) {
 				for _, spec := range a.Specs {
-					spec.Facade = false
+					if spec.isFacade() {
+						spec.Category = categoryModuleInternal
+					}
 				}
 			},
 			rule: architecture.facadeLayoutViolations,
@@ -201,7 +203,9 @@ func TestFacadeRulesRejectViolations(t *testing.T) {
 			name: "api purity without facades",
 			mutate: func(a *architecture) {
 				for _, spec := range a.Specs {
-					spec.Facade = false
+					if spec.isFacade() {
+						spec.Category = categoryModuleInternal
+					}
 				}
 			},
 			rule: architecture.apiPurityViolations,
@@ -227,7 +231,9 @@ func TestFacadeRulesRejectViolations(t *testing.T) {
 			name: "budget rule without facades",
 			mutate: func(a *architecture) {
 				for _, spec := range a.Specs {
-					spec.Facade = false
+					if spec.isFacade() {
+						spec.Category = categoryModuleInternal
+					}
 				}
 			},
 			rule: architecture.apiBudgetViolations,
@@ -261,7 +267,9 @@ func TestFacadeRulesRejectViolations(t *testing.T) {
 			name: "identifier rule without facades",
 			mutate: func(a *architecture) {
 				for _, spec := range a.Specs {
-					spec.Facade = false
+					if spec.isFacade() {
+						spec.Category = categoryModuleInternal
+					}
 				}
 			},
 			rule: architecture.facadeIdentifierViolations,
@@ -278,9 +286,7 @@ func TestFacadeRulesRejectViolations(t *testing.T) {
 		{
 			name: "test support rule without helpers",
 			mutate: func(a *architecture) {
-				for _, spec := range a.Specs {
-					spec.TestSupport = false
-				}
+				specIndex(a, "internal/c/ctest").Category = categoryModuleInternal
 			},
 			rule: architecture.testSupportViolations,
 			want: "no package is governed by the test support rule",
@@ -363,7 +369,7 @@ func TestDriverImportedDeeperThanItsAdapterIsRejected(t *testing.T) {
 	t.Parallel()
 
 	arch := syntheticArchitecture()
-	packageIndex(&arch, "internal/modules/b/impl").Production["example.org/driver/sub/deeper/leaf"] = true
+	packageIndex(&arch, "internal/b/internal/impl").Production["example.org/driver/sub/deeper/leaf"] = true
 
 	violations := arch.restrictionViolations()
 	if !strings.Contains(strings.Join(violations, "\n"), "example.org/driver/sub/deeper/leaf") {
@@ -503,11 +509,11 @@ func TestScannerRecordsModuleFileDeclarations(t *testing.T) {
 
 	facts := scannedByPath(t, root, "internal")["internal/facade"]
 
-	if !facts.ModuleExported["Module"] || !facts.ModuleExported["New"] {
-		t.Errorf("module.go declarations were not recorded: %v", facts.ModuleExported)
+	if !facts.ModuleFile.exports("Module") || !facts.ModuleFile.exports("New") {
+		t.Errorf("module.go declarations were not recorded: %v", facts.ModuleFile)
 	}
 
-	if facts.ModuleExported["Run"] {
+	if facts.ModuleFile.exports("Run") {
 		t.Error("methods must not be reported as package level identifiers")
 	}
 }

@@ -25,42 +25,52 @@ func syntheticArchitecture() architecture {
 		ModulePath: syntheticModule,
 		Specs: []*packageSpec{
 			{Path: "internal/platform/clock", Category: categoryPlatform},
-			{Path: "internal/transport/events", Category: categoryTransport},
 			{Path: "internal/config", Category: categoryRuntime},
+			{Path: "internal/a", Category: categoryModuleFacade, Module: "a", APIBudget: 3},
 			{
-				Path: "internal/modules/a/api", Category: categoryModule, Module: "a", Contract: true,
+				Path: "internal/a/internal/dom", Category: categoryModuleInternal, Module: "a",
 				StdlibOnly: true, JSON: jsonForbiddenInProduction,
 			},
-			{Path: "internal/modules/a/impl", Category: categoryModule, Module: "a", Forbid: []string{"internal/modules/a/storage"}},
-			{Path: "internal/modules/a/storage", Category: categoryModule, Module: "a"},
-			{Path: "internal/modules/b/api", Category: categoryModule, Module: "b", Contract: true},
-			{Path: "internal/modules/b/impl", Category: categoryModule, Module: "b"},
-			{Path: "cmd/svc", Category: categoryRuntime, NoTestFiles: true, Allow: []string{"internal"}},
+			{
+				Path: "internal/a/internal/impl", Category: categoryModuleInternal, Module: "a",
+				Forbid: []string{"internal/a/internal/storage"},
+			},
+			{Path: "internal/a/internal/storage", Category: categoryModuleInternal, Module: "a"},
+			{Path: "internal/a/internal/payload", Category: categoryModuleInternal, Module: "a"},
+			{Path: "internal/b", Category: categoryModuleFacade, Module: "b", APIBudget: 3},
+			{Path: "internal/b/internal/impl", Category: categoryModuleInternal, Module: "b"},
+			{
+				Path: "cmd/svc", Category: categoryRuntime, NoTestFiles: true,
+				Allow: []string{"internal/a", "internal/b"},
+			},
 		},
 		Dependencies: map[string][]string{"a": {}, "b": {"a"}},
 		Restrictions: []importRestriction{
 			{
-				Name:              "events only from the composition root",
-				Target:            "internal/transport/events",
-				Importers:         []string{"cmd/svc"},
-				RequiredImporters: []string{"cmd/svc"},
+				Name:              "payload only from impl",
+				Target:            "internal/a/internal/payload",
+				Importers:         []string{"internal/a/internal/impl"},
+				RequiredImporters: []string{"internal/a/internal/impl"},
 			},
 			{
 				Name:      "driver only from storage",
 				Target:    "example.org/driver",
-				Importers: []string{"internal/modules/a/storage"},
+				Importers: []string{"internal/a/internal/storage"},
 			},
 		},
 		Packages: []packageFacts{
 			syntheticFacts("internal/platform/clock"),
-			syntheticFacts("internal/transport/events", syntheticPath("internal/platform/clock")),
 			syntheticFacts("internal/config"),
-			syntheticFacts("internal/modules/a/api"),
-			syntheticFacts("internal/modules/a/impl", syntheticPath("internal/modules/a/api"), syntheticPath("internal/platform/clock")),
-			syntheticFacts("internal/modules/a/storage", "example.org/driver"),
-			syntheticFacts("internal/modules/b/api"),
-			syntheticFacts("internal/modules/b/impl", syntheticPath("internal/modules/a/api"), syntheticPath("internal/modules/b/api")),
-			syntheticFacts("cmd/svc", syntheticPath("internal/transport/events"), syntheticPath("internal/modules/a/impl")),
+			syntheticFacts("internal/a", syntheticPath("internal/a/internal/impl")),
+			syntheticFacts("internal/a/internal/dom"),
+			syntheticFacts("internal/a/internal/impl",
+				syntheticPath("internal/a/internal/dom"), syntheticPath("internal/platform/clock"),
+				syntheticPath("internal/a/internal/payload")),
+			syntheticFacts("internal/a/internal/storage", "example.org/driver"),
+			syntheticFacts("internal/a/internal/payload"),
+			syntheticFacts("internal/b", syntheticPath("internal/b/internal/impl")),
+			syntheticFacts("internal/b/internal/impl", syntheticPath("internal/a")),
+			syntheticFacts("cmd/svc", syntheticPath("internal/a"), syntheticPath("internal/b")),
 		},
 	}
 }
@@ -111,42 +121,58 @@ func TestRulesRejectViolations(t *testing.T) {
 		{
 			name: "module imports a module it does not depend on",
 			mutate: func(a *architecture) {
-				packageIndex(a, "internal/modules/a/impl").Production[syntheticPath("internal/modules/b/api")] = true
+				packageIndex(a, "internal/a/internal/impl").Production[syntheticPath("internal/b")] = true
 			},
 			rule: architecture.edgeViolations,
-			want: "internal/modules/a/impl",
+			want: "internal/a/internal/impl",
 		},
 		{
-			name: "module imports implementation of another module",
+			name: "module imports the internal of another module",
 			mutate: func(a *architecture) {
-				packageIndex(a, "internal/modules/b/impl").Production[syntheticPath("internal/modules/a/impl")] = true
+				packageIndex(a, "internal/b/internal/impl").Production[syntheticPath("internal/a/internal/impl")] = true
 			},
 			rule: architecture.edgeViolations,
-			want: "internal/modules/b/impl",
+			want: "internal/b/internal/impl",
 		},
 		{
-			name: "platform imports a module",
+			name: "platform imports a module facade",
 			mutate: func(a *architecture) {
-				packageIndex(a, "internal/platform/clock").Production[syntheticPath("internal/modules/a/api")] = true
+				packageIndex(a, "internal/platform/clock").Production[syntheticPath("internal/a")] = true
 			},
 			rule: architecture.edgeViolations,
 			want: "internal/platform/clock",
 		},
 		{
-			name: "module imports transport",
+			name: "module imports the runtime in a test file",
 			mutate: func(a *architecture) {
-				packageIndex(a, "internal/modules/a/impl").Production[syntheticPath("internal/transport/events")] = true
-			},
-			rule: architecture.edgeViolations,
-			want: "internal/transport/events",
-		},
-		{
-			name: "module imports config in a test file",
-			mutate: func(a *architecture) {
-				packageIndex(a, "internal/modules/a/impl").Tests[syntheticPath("internal/config")] = true
+				packageIndex(a, "internal/a/internal/impl").Tests[syntheticPath("internal/config")] = true
 			},
 			rule: architecture.edgeViolations,
 			want: "internal/config",
+		},
+		{
+			name: "composition root imports a module internal",
+			mutate: func(a *architecture) {
+				packageIndex(a, "cmd/svc").Production[syntheticPath("internal/a/internal/impl")] = true
+			},
+			rule: architecture.edgeViolations,
+			want: "cmd/svc (runtime) must not import internal/a/internal/impl",
+		},
+		{
+			name: "runtime allow list does not cover the facade of another module",
+			mutate: func(a *architecture) {
+				specIndex(a, "cmd/svc").Allow = []string{"internal/a"}
+			},
+			rule: architecture.edgeViolations,
+			want: "cmd/svc (runtime) must not import internal/b",
+		},
+		{
+			name: "runtime allow list is not a prefix match",
+			mutate: func(a *architecture) {
+				specIndex(a, "cmd/svc").Allow = []string{"internal"}
+			},
+			rule: architecture.edgeViolations,
+			want: "cmd/svc (runtime) must not import internal/a",
 		},
 		{
 			name: "import of an unclassified package",
@@ -165,27 +191,49 @@ func TestRulesRejectViolations(t *testing.T) {
 			want: "module dependency cycle",
 		},
 		{
-			name: "module without contract",
+			name: "module without a facade",
 			mutate: func(a *architecture) {
-				for i := range a.Specs {
-					a.Specs[i].Contract = false
-				}
+				specIndex(a, "internal/b").Category = categoryModuleInternal
 			},
 			rule: architecture.moduleGraphViolations,
-			want: "exposes no contract package",
+			want: "module b has no facade package",
+		},
+		{
+			name: "module without a dependency declaration",
+			mutate: func(a *architecture) {
+				delete(a.Dependencies, "b")
+			},
+			rule: architecture.moduleGraphViolations,
+			want: "module b has no dependency declaration",
+		},
+		{
+			name: "dependency on an unknown module",
+			mutate: func(a *architecture) {
+				a.Dependencies["b"] = []string{"ghost"}
+			},
+			rule: architecture.moduleGraphViolations,
+			want: "module b depends on unknown module ghost",
 		},
 		{
 			name: "forbidden intra-module import",
 			mutate: func(a *architecture) {
-				packageIndex(a, "internal/modules/a/impl").Production[syntheticPath("internal/modules/a/storage")] = true
+				packageIndex(a, "internal/a/internal/impl").Production[syntheticPath("internal/a/internal/storage")] = true
 			},
 			rule: architecture.forbiddenImportViolations,
-			want: "internal/modules/a/impl must not import internal/modules/a/storage",
+			want: "internal/a/internal/impl must not import internal/a/internal/storage",
+		},
+		{
+			name: "forbidden import rule without declarations",
+			mutate: func(a *architecture) {
+				specIndex(a, "internal/a/internal/impl").Forbid = nil
+			},
+			rule: architecture.forbiddenImportViolations,
+			want: "no package declares forbidden imports",
 		},
 		{
 			name: "encoding/json in production",
 			mutate: func(a *architecture) {
-				packageIndex(a, "internal/modules/a/api").Production["encoding/json"] = true
+				packageIndex(a, "internal/a/internal/dom").Production["encoding/json"] = true
 			},
 			rule: architecture.jsonViolations,
 			want: "must not import encoding/json",
@@ -193,7 +241,7 @@ func TestRulesRejectViolations(t *testing.T) {
 		{
 			name: "third-party import in a stdlib-only package",
 			mutate: func(a *architecture) {
-				packageIndex(a, "internal/modules/a/api").Production["example.org/driver"] = true
+				packageIndex(a, "internal/a/internal/dom").Production["example.org/driver"] = true
 			},
 			rule: architecture.stdlibOnlyViolations,
 			want: "must import only the standard library",
@@ -209,34 +257,50 @@ func TestRulesRejectViolations(t *testing.T) {
 		{
 			name: "restricted package imported by an outsider",
 			mutate: func(a *architecture) {
-				packageIndex(a, "internal/modules/a/impl").Production[syntheticPath("internal/transport/events")] = true
+				packageIndex(a, "internal/a/internal/storage").Production[syntheticPath("internal/a/internal/payload")] = true
 			},
 			rule: architecture.restrictionViolations,
-			want: "internal/modules/a/impl must not import",
+			want: "internal/a/internal/storage must not import",
+		},
+		{
+			name: "restriction importer list is exact and not a prefix",
+			mutate: func(a *architecture) {
+				a.Restrictions[1].Importers = []string{"internal/a"}
+			},
+			rule: architecture.restrictionViolations,
+			want: "internal/a/internal/storage must not import example.org/driver",
 		},
 		{
 			name: "driver imported outside its adapter",
 			mutate: func(a *architecture) {
-				packageIndex(a, "internal/modules/b/impl").Tests["example.org/driver/sub"] = true
+				packageIndex(a, "internal/b/internal/impl").Tests["example.org/driver/sub"] = true
 			},
 			rule: architecture.restrictionViolations,
-			want: "internal/modules/b/impl must not import example.org/driver/sub",
+			want: "internal/b/internal/impl must not import example.org/driver/sub",
 		},
 		{
 			name: "required importer stops importing",
 			mutate: func(a *architecture) {
-				delete(packageIndex(a, "cmd/svc").Production, syntheticPath("internal/transport/events"))
+				delete(packageIndex(a, "internal/a/internal/impl").Production, syntheticPath("internal/a/internal/payload"))
 			},
 			rule: architecture.restrictionViolations,
-			want: "cmd/svc is expected to import",
+			want: "internal/a/internal/impl is expected to import",
 		},
 		{
 			name: "restriction target nobody imports",
 			mutate: func(a *architecture) {
-				delete(packageIndex(a, "internal/modules/a/storage").Production, "example.org/driver")
+				delete(packageIndex(a, "internal/a/internal/storage").Production, "example.org/driver")
 			},
 			rule: architecture.restrictionViolations,
 			want: "the rule is vacuous",
+		},
+		{
+			name: "restriction rule without declarations",
+			mutate: func(a *architecture) {
+				a.Restrictions = nil
+			},
+			rule: architecture.restrictionViolations,
+			want: "no import restrictions are declared",
 		},
 		{
 			name: "rule with an empty target set",
@@ -247,6 +311,22 @@ func TestRulesRejectViolations(t *testing.T) {
 			},
 			rule: architecture.jsonViolations,
 			want: "no package is governed",
+		},
+		{
+			name: "stdlib rule with an empty target set",
+			mutate: func(a *architecture) {
+				specIndex(a, "internal/a/internal/dom").StdlibOnly = false
+			},
+			rule: architecture.stdlibOnlyViolations,
+			want: "no package is governed by the stdlib-only rule",
+		},
+		{
+			name: "no-test-files rule with an empty target set",
+			mutate: func(a *architecture) {
+				specIndex(a, "cmd/svc").NoTestFiles = false
+			},
+			rule: architecture.noTestFilesViolations,
+			want: "no package is governed by the no-test-files rule",
 		},
 	}
 
@@ -274,19 +354,19 @@ func TestTestOnlyEdgeIsHonouredOnlyInTests(t *testing.T) {
 
 	arch := syntheticArchitecture()
 	for i := range arch.Specs {
-		if arch.Specs[i].Path == "internal/modules/a/impl" {
+		if arch.Specs[i].Path == "internal/a/internal/impl" {
 			arch.Specs[i].TestAllow = []string{"internal/config"}
 		}
 	}
 
-	packageIndex(&arch, "internal/modules/a/impl").Tests[syntheticPath("internal/config")] = true
+	packageIndex(&arch, "internal/a/internal/impl").Tests[syntheticPath("internal/config")] = true
 
 	if violations := arch.edgeViolations(); len(violations) > 0 {
 		t.Fatalf("test-only edge must be allowed in tests, got %v", violations)
 	}
 
-	delete(packageIndex(&arch, "internal/modules/a/impl").Tests, syntheticPath("internal/config"))
-	packageIndex(&arch, "internal/modules/a/impl").Production[syntheticPath("internal/config")] = true
+	delete(packageIndex(&arch, "internal/a/internal/impl").Tests, syntheticPath("internal/config"))
+	packageIndex(&arch, "internal/a/internal/impl").Production[syntheticPath("internal/config")] = true
 
 	if violations := arch.edgeViolations(); len(violations) == 0 {
 		t.Fatal("test-only edge must be rejected in production code")
@@ -298,7 +378,7 @@ func TestProductionOnlyRestrictionIgnoresTests(t *testing.T) {
 
 	arch := syntheticArchitecture()
 	arch.Restrictions[0].ProductionOnly = true
-	packageIndex(&arch, "internal/modules/a/impl").Tests[syntheticPath("internal/transport/events")] = true
+	packageIndex(&arch, "internal/a/internal/storage").Tests[syntheticPath("internal/a/internal/payload")] = true
 
 	if violations := arch.restrictionViolations(); len(violations) > 0 {
 		t.Fatalf("production-only restriction must ignore test imports, got %v", violations)

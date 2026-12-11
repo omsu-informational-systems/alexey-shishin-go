@@ -3,7 +3,6 @@ package messaging_test
 import (
 	"context"
 	"errors"
-	"sync"
 	"testing"
 
 	"github.com/omsu-informational-systems/alexey-shishin/internal/identity/internal/messaging"
@@ -11,30 +10,12 @@ import (
 	"github.com/omsu-informational-systems/alexey-shishin/internal/identity/internal/registrationevents"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/clock"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/events"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/events/eventstest"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/ids"
 )
 
 func testEnvelopeFactory() events.EnvelopeFactory {
 	return events.EnvelopeFactory{Clock: clock.System(), IDs: ids.SystemSource{}}
-}
-
-type fakeRawProducer struct {
-	mu       sync.Mutex
-	produced []events.Envelope
-	topics   []string
-	keys     []string
-	err      error
-}
-
-func (p *fakeRawProducer) Produce(_ context.Context, topic, key string, event events.Envelope) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	p.produced = append(p.produced, event)
-	p.topics = append(p.topics, topic)
-	p.keys = append(p.keys, key)
-
-	return p.err
 }
 
 func TestNewRegistrationPublisherRejectsNilProducer(t *testing.T) {
@@ -48,7 +29,7 @@ func TestNewRegistrationPublisherRejectsNilProducer(t *testing.T) {
 func TestNewRegistrationPublisherRejectsNilEnvelopes(t *testing.T) {
 	t.Parallel()
 
-	if _, err := messaging.NewRegistrationPublisher(&fakeRawProducer{}, nil); err == nil {
+	if _, err := messaging.NewRegistrationPublisher(&eventstest.Producer{}, nil); err == nil {
 		t.Fatal("expected an error for a nil envelope factory")
 	}
 }
@@ -56,7 +37,7 @@ func TestNewRegistrationPublisherRejectsNilEnvelopes(t *testing.T) {
 func TestRegistrationPublisherPublishBuildsEnvelopeAndReturnsEventID(t *testing.T) {
 	t.Parallel()
 
-	producer := &fakeRawProducer{}
+	producer := &eventstest.Producer{}
 	publisher := &messaging.RegistrationPublisher{Producer: producer, Envelopes: testEnvelopeFactory()}
 
 	description := "test"
@@ -80,14 +61,11 @@ func TestRegistrationPublisherPublishBuildsEnvelopeAndReturnsEventID(t *testing.
 		t.Fatalf("expected a non-empty eventID")
 	}
 
-	producer.mu.Lock()
-	defer producer.mu.Unlock()
-
-	if len(producer.produced) != 1 {
-		t.Fatalf("expected exactly one produced envelope, got %d", len(producer.produced))
+	if len(producer.Produced()) != 1 {
+		t.Fatalf("expected exactly one produced envelope, got %d", len(producer.Produced()))
 	}
 
-	env := producer.produced[0]
+	env := producer.Produced()[0]
 	if env.EventID != eventID {
 		t.Fatalf("expected the returned eventID to match the envelope, got %q vs %q", eventID, env.EventID)
 	}
@@ -109,15 +87,15 @@ func TestRegistrationPublisherPublishBuildsEnvelopeAndReturnsEventID(t *testing.
 		t.Fatalf("unexpected payload: %+v", payload)
 	}
 
-	if producer.topics[0] != "account.registration.request" || producer.keys[0] != "acc-1" {
-		t.Fatalf("unexpected topic/key: %q/%q", producer.topics[0], producer.keys[0])
+	if producer.Topics()[0] != "account.registration.request" || producer.Keys()[0] != "acc-1" {
+		t.Fatalf("unexpected topic/key: %q/%q", producer.Topics()[0], producer.Keys()[0])
 	}
 }
 
 func TestRegistrationPublisherPublishPropagatesProducerError(t *testing.T) {
 	t.Parallel()
 
-	producer := &fakeRawProducer{err: errDummy}
+	producer := &eventstest.Producer{Err: errDummy}
 	publisher := &messaging.RegistrationPublisher{Producer: producer, Envelopes: testEnvelopeFactory()}
 
 	_, err := publisher.Publish(context.Background(), "topic", "key", "corr", registration.RegistrationRequest{})

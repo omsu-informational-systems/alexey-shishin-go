@@ -36,8 +36,16 @@ func New(cfg Config, deps Deps) *Module {
 	}
 }
 
+func (m *Module) RegistrationHealth() health.Checker {
+	return m.registrationHealth
+}
+
+func (m *Module) RegistrationReaderHealth() health.Checker {
+	return m.readerLiveness
+}
+
 func (m *Module) HealthCheckers() []health.Checker {
-	return []health.Checker{m.registrationHealth, m.readerLiveness}
+	return []health.Checker{m.RegistrationHealth(), m.RegistrationReaderHealth()}
 }
 
 func (m *Module) Register(ctx context.Context) (RegistrationResult, error) {

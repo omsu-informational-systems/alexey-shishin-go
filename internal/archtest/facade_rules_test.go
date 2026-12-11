@@ -48,7 +48,7 @@ func (a architecture) platformIsolationViolations() []string {
 			}
 
 			target, known := specs[rel]
-			if known && (isDomainUnit(target) || target.Category == categoryRuntime) {
+			if known && (target.isModuleUnit() || target.Category == categoryRuntime) {
 				out = append(out, fmt.Sprintf("platform package %s must not import module or runtime package %s%s",
 					pkg.Path, rel, testMark(use.Test)))
 			}
@@ -68,7 +68,7 @@ func (a architecture) facadeLayoutViolations() []string {
 	governed := 0
 
 	for _, spec := range a.Specs {
-		if !spec.Facade {
+		if !spec.isFacade() {
 			continue
 		}
 
@@ -103,7 +103,7 @@ func (a architecture) apiPurityViolations() []string {
 	governed := 0
 
 	for _, spec := range a.Specs {
-		if !spec.Facade {
+		if !spec.isFacade() {
 			continue
 		}
 
@@ -133,7 +133,7 @@ func (a architecture) apiBudgetViolations() []string {
 	governed := 0
 
 	for _, spec := range a.Specs {
-		if !spec.Facade {
+		if !spec.isFacade() {
 			continue
 		}
 
@@ -170,7 +170,7 @@ func (a architecture) facadeIdentifierViolations() []string {
 	governed := 0
 
 	for _, spec := range a.Specs {
-		if !spec.Facade {
+		if !spec.isFacade() {
 			continue
 		}
 
@@ -211,7 +211,7 @@ func (a architecture) identifierViolationsOf(
 		allowModuleFile := specs[pkg.Path] != nil && pathMatches(pkg.Path, commandRoot)
 
 		for _, name := range sortedKeys(used) {
-			if facts.API.Exported[name] || allowModuleFile && facts.ModuleExported[name] {
+			if facts.API.Exported[name] || allowModuleFile && facts.ModuleFile.exports(name) {
 				continue
 			}
 
@@ -241,14 +241,14 @@ func (a architecture) testSupportViolations() []string {
 	governed := 0
 
 	for _, spec := range a.Specs {
-		if spec.TestSupport {
+		if spec.isTestSupport() {
 			governed++
 		}
 	}
 
 	for _, pkg := range a.Packages {
 		from, ok := specs[pkg.Path]
-		if !ok || from.TestSupport {
+		if !ok || from.isTestSupport() {
 			continue
 		}
 
@@ -258,7 +258,7 @@ func (a architecture) testSupportViolations() []string {
 				continue
 			}
 
-			if target, known := specs[rel]; known && target.TestSupport {
+			if target, known := specs[rel]; known && target.isTestSupport() {
 				out = append(out, fmt.Sprintf("production package %s must not import test support package %s", pkg.Path, rel))
 			}
 		}
@@ -291,7 +291,7 @@ func (a architecture) runtimeBoundaryViolations() []string {
 				continue
 			}
 
-			if target, known := specs[rel]; known && isDomainUnit(target) && !target.Contract {
+			if target, known := specs[rel]; known && target.isModuleUnit() && !target.isFacade() {
 				out = append(out, fmt.Sprintf("composition root %s must not import module internal %s%s",
 					pkg.Path, rel, testMark(use.Test)))
 			}
