@@ -50,14 +50,20 @@ func wire(logger *slog.Logger) *wiredService {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 
+	fatalFunc := func(message string, err error) { fatal(logger, message, err) }
+	processingModule := processing.New(ctx, processingConfig(cfg), logger, fatalFunc)
+
 	client, producerHealth := setupBroker(cfg, logger)
-	modules := buildModules(ctx, cfg, logger, client)
+	modules := buildModules(cfg, logger, client, processingModule, fatalFunc)
 
 	registry := health.NewRegistry(healthCheckers(&modules, producerHealth)...)
 	handle := startHTTPServer(cfg, logger, registry)
 
 	registered := setupIdentity(cfg, logger)
-	modules.processing.Assemble(registered)
+	modules.processing.Assemble(registered, processing.Deps{
+		Opener: client, Publisher: client.Producer(),
+		Sequence: modules.market.Stats(), Clock: clock.System(),
+	})
 
 	return &wiredService{
 		httpHandle:      handle,
@@ -70,9 +76,10 @@ func wire(logger *slog.Logger) *wiredService {
 	}
 }
 
-func buildModules(ctx context.Context, cfg config.Config, logger *slog.Logger, client *broker.Client) moduleSet {
-	fatalFunc := func(message string, err error) { fatal(logger, message, err) }
-
+func buildModules(
+	cfg config.Config, logger *slog.Logger, client *broker.Client,
+	processingModule *processing.Module, fatalFunc func(message string, err error),
+) moduleSet {
 	marketModule := market.New(market.Config{CandleTopic: cfg.CandleTopic}, market.Deps{
 		Logger: logger, Opener: client, Fatal: fatalFunc,
 	})
@@ -83,10 +90,7 @@ func buildModules(ctx context.Context, cfg config.Config, logger *slog.Logger, c
 			Logger: logger, Opener: client, Publisher: client.Producer(),
 			Clock: clock.System(), IDs: ids.SystemSource{}, Fatal: fatalFunc,
 		}),
-		processing: processing.New(ctx, processingConfig(cfg), processing.Deps{
-			Logger: logger, Opener: client, Publisher: client.Producer(),
-			Sequence: marketModule.Stats(), Clock: clock.System(), Fatal: fatalFunc,
-		}),
+		processing: processingModule,
 	}
 }
 

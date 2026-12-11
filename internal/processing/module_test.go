@@ -66,32 +66,42 @@ func validConfig() processing.Config {
 	}
 }
 
-func validDeps(opener *brokertest.Opener, fatal *fatalRecorder, logs *bytes.Buffer) processing.Deps {
+func validDeps(opener *brokertest.Opener) processing.Deps {
 	return processing.Deps{
-		Logger:    slog.New(slog.NewJSONHandler(logs, nil)),
 		Opener:    opener,
 		Publisher: &eventstest.Producer{},
 		Sequence:  markettest.NewStats(),
 		Clock:     clock.System(),
-		Fatal:     fatal.record,
 	}
 }
 
-func newModule(t *testing.T, cfg processing.Config, deps processing.Deps) *processing.Module {
+func newLogger(logs *bytes.Buffer) *slog.Logger {
+	return slog.New(slog.NewJSONHandler(logs, nil))
+}
+
+func newModuleWithLogger(
+	t *testing.T, cfg processing.Config, deps processing.Deps, fatal *fatalRecorder, logs *bytes.Buffer,
+) *processing.Module {
 	t.Helper()
 
-	module := processing.New(context.Background(), cfg, deps)
+	module := processing.New(context.Background(), cfg, newLogger(logs), fatal.record)
 	if module == nil {
 		t.Fatal("expected a module")
 	}
 
-	if !module.Assemble(accounttest.Identity()) {
+	if !module.Assemble(accounttest.Identity(), deps) {
 		t.Fatal("expected assemble to succeed")
 	}
 
 	t.Cleanup(module.Close)
 
 	return module
+}
+
+func newModule(t *testing.T, cfg processing.Config, deps processing.Deps) *processing.Module {
+	t.Helper()
+
+	return newModuleWithLogger(t, cfg, deps, &fatalRecorder{}, &bytes.Buffer{})
 }
 
 func runResultsAsync(ctx context.Context, module *processing.Module) <-chan struct{} {
@@ -124,14 +134,14 @@ func TestAssembleReportsFatalAndFailsForInvalidVWAPParams(t *testing.T) {
 
 	fatal := &fatalRecorder{}
 
-	module := processing.New(context.Background(), cfg, validDeps(&brokertest.Opener{}, fatal, &bytes.Buffer{}))
+	module := processing.New(context.Background(), cfg, newLogger(&bytes.Buffer{}), fatal.record)
 	if module == nil {
 		t.Fatal("expected a module after New, regardless of the strategy params")
 	}
 
 	t.Cleanup(module.Close)
 
-	if module.Assemble(accounttest.Identity()) {
+	if module.Assemble(accounttest.Identity(), validDeps(&brokertest.Opener{})) {
 		t.Fatal("expected assemble to fail when the strategy params are invalid")
 	}
 
@@ -145,17 +155,17 @@ func TestAssembleReportsFatalAndFailsForMissingPublisher(t *testing.T) {
 	t.Parallel()
 
 	fatal := &fatalRecorder{}
-	deps := validDeps(&brokertest.Opener{}, fatal, &bytes.Buffer{})
+	deps := validDeps(&brokertest.Opener{})
 	deps.Publisher = nil
 
-	module := processing.New(context.Background(), validConfig(), deps)
+	module := processing.New(context.Background(), validConfig(), newLogger(&bytes.Buffer{}), fatal.record)
 	if module == nil {
 		t.Fatal("expected a module after New, regardless of the publisher")
 	}
 
 	t.Cleanup(module.Close)
 
-	if module.Assemble(accounttest.Identity()) {
+	if module.Assemble(accounttest.Identity(), deps) {
 		t.Fatal("expected assemble to fail without a publisher")
 	}
 
@@ -172,10 +182,8 @@ func TestNewDoesNotValidateVWAPOrPublisher(t *testing.T) {
 	cfg.VWAP.Window = 0
 
 	fatal := &fatalRecorder{}
-	deps := validDeps(&brokertest.Opener{}, fatal, &bytes.Buffer{})
-	deps.Publisher = nil
 
-	module := processing.New(context.Background(), cfg, deps)
+	module := processing.New(context.Background(), cfg, newLogger(&bytes.Buffer{}), fatal.record)
 	if module == nil {
 		t.Fatal("expected a module")
 	}
@@ -187,12 +195,29 @@ func TestNewDoesNotValidateVWAPOrPublisher(t *testing.T) {
 	}
 }
 
+func TestNewOpensPostgresWithoutBrokerDependencies(t *testing.T) {
+	t.Parallel()
+
+	fatal := &fatalRecorder{}
+
+	module := processing.New(context.Background(), validConfig(), newLogger(&bytes.Buffer{}), fatal.record)
+	if module == nil {
+		t.Fatal("expected New to open postgres using only a config, logger and fatal func")
+	}
+
+	t.Cleanup(module.Close)
+
+	if calls := fatal.snapshot(); len(calls) != 0 {
+		t.Fatalf("expected no fatal calls from New with a valid postgres config, got %v", calls)
+	}
+}
+
 func TestAssembleLogsTheConfiguredVWAPParameters(t *testing.T) {
 	t.Parallel()
 
 	var logs bytes.Buffer
 
-	newModule(t, validConfig(), validDeps(&brokertest.Opener{}, &fatalRecorder{}, &logs))
+	newModuleWithLogger(t, validConfig(), validDeps(&brokertest.Opener{}), &fatalRecorder{}, &logs)
 
 	if !strings.Contains(logs.String(), "vwap strategy configured") {
 		t.Fatalf("expected the vwap configuration log line, got %s", logs.String())
@@ -202,7 +227,7 @@ func TestAssembleLogsTheConfiguredVWAPParameters(t *testing.T) {
 func TestHealthCheckersExposeOnlyPostgres(t *testing.T) {
 	t.Parallel()
 
-	module := newModule(t, validConfig(), validDeps(&brokertest.Opener{}, &fatalRecorder{}, &bytes.Buffer{}))
+	module := newModule(t, validConfig(), validDeps(&brokertest.Opener{}))
 
 	checkers := module.HealthCheckers()
 	if len(checkers) != 1 || checkers[0].Name() != "postgres" {
@@ -213,7 +238,7 @@ func TestHealthCheckersExposeOnlyPostgres(t *testing.T) {
 func TestCandleHandlerAndCounterAreReadyBeforeAnyCandle(t *testing.T) {
 	t.Parallel()
 
-	module := newModule(t, validConfig(), validDeps(&brokertest.Opener{}, &fatalRecorder{}, &bytes.Buffer{}))
+	module := newModule(t, validConfig(), validDeps(&brokertest.Opener{}))
 
 	if module.CandleHandler() == nil {
 		t.Fatal("expected a candle handler")
@@ -228,7 +253,7 @@ func TestPrepareStopsQuietlyWhenTheContextIsCancelled(t *testing.T) {
 	t.Parallel()
 
 	fatal := &fatalRecorder{}
-	module := newModule(t, validConfig(), validDeps(&brokertest.Opener{}, fatal, &bytes.Buffer{}))
+	module := newModuleWithLogger(t, validConfig(), validDeps(&brokertest.Opener{}), fatal, &bytes.Buffer{})
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -246,7 +271,7 @@ func TestRunResultsOpensTheResultConsumerWithTopicGroupSuffixLastOffsetAndCommit
 	t.Parallel()
 
 	opener := &brokertest.Opener{Consumer: &brokertest.Consumer{BlockWhenEmpty: true}}
-	module := newModule(t, validConfig(), validDeps(opener, &fatalRecorder{}, &bytes.Buffer{}))
+	module := newModule(t, validConfig(), validDeps(opener))
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := runResultsAsync(ctx, module)
@@ -280,7 +305,7 @@ func TestRunResultsReturnsQuietlyWhenTheBrokerClientIsClosed(t *testing.T) {
 	var logs bytes.Buffer
 
 	fatal := &fatalRecorder{}
-	module := newModule(t, validConfig(), validDeps(&brokertest.Opener{Err: broker.ErrClosed}, fatal, &logs))
+	module := newModuleWithLogger(t, validConfig(), validDeps(&brokertest.Opener{Err: broker.ErrClosed}), fatal, &logs)
 
 	awaitDone(t, runResultsAsync(context.Background(), module))
 
@@ -295,7 +320,7 @@ func TestRunResultsLogsAnErrorInsteadOfFatalWhenTheReaderSetupFails(t *testing.T
 	var logs bytes.Buffer
 
 	fatal := &fatalRecorder{}
-	module := newModule(t, validConfig(), validDeps(&brokertest.Opener{Err: errors.New("topic missing")}, fatal, &logs))
+	module := newModuleWithLogger(t, validConfig(), validDeps(&brokertest.Opener{Err: errors.New("topic missing")}), fatal, &logs)
 
 	awaitDone(t, runResultsAsync(context.Background(), module))
 
@@ -314,7 +339,7 @@ func TestRunResultsStaysSilentWhenTheReaderSetupFailsDuringShutdown(t *testing.T
 
 	var logs bytes.Buffer
 
-	module := newModule(t, validConfig(), validDeps(&brokertest.Opener{Err: context.Canceled}, &fatalRecorder{}, &logs))
+	module := newModuleWithLogger(t, validConfig(), validDeps(&brokertest.Opener{Err: context.Canceled}), &fatalRecorder{}, &logs)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -332,7 +357,7 @@ func TestRunResultsLogsAnErrorWhenNoConsumerIsReturned(t *testing.T) {
 	var logs bytes.Buffer
 
 	fatal := &fatalRecorder{}
-	module := newModule(t, validConfig(), validDeps(&brokertest.Opener{}, fatal, &logs))
+	module := newModuleWithLogger(t, validConfig(), validDeps(&brokertest.Opener{}), fatal, &logs)
 
 	awaitDone(t, runResultsAsync(context.Background(), module))
 
