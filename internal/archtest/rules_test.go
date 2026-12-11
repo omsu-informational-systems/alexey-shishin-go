@@ -82,17 +82,17 @@ func (a architecture) moduleGraphViolations() []string {
 	var out []string
 
 	modules := map[string]bool{}
-	hasContract := map[string]bool{}
+	hasFacade := map[string]bool{}
 
 	for _, spec := range a.Specs {
-		if !isDomainUnit(spec) {
+		if !spec.isModuleUnit() {
 			continue
 		}
 
 		modules[spec.Module] = true
 
-		if spec.Contract {
-			hasContract[spec.Module] = true
+		if spec.isFacade() {
+			hasFacade[spec.Module] = true
 		}
 	}
 
@@ -101,8 +101,14 @@ func (a architecture) moduleGraphViolations() []string {
 	}
 
 	for module := range modules {
-		if !hasContract[module] {
-			out = append(out, fmt.Sprintf("module %s exposes no contract package", module))
+		if module == "" {
+			out = append(out, "a module package declares no module name")
+
+			continue
+		}
+
+		if !hasFacade[module] {
+			out = append(out, fmt.Sprintf("module %s has no facade package", module))
 		}
 
 		if _, ok := a.Dependencies[module]; !ok {
@@ -184,10 +190,6 @@ func findModuleCycle(deps map[string][]string) []string {
 	return nil
 }
 
-func isDomainUnit(spec *packageSpec) bool {
-	return spec.Category == categoryModule || spec.Category == categorySatellite
-}
-
 func pathMatches(path, pattern string) bool {
 	return path == pattern || strings.HasPrefix(path, pattern+"/")
 }
@@ -207,30 +209,28 @@ func (a architecture) edgeAllowed(from, to *packageSpec, isTest bool) bool {
 		return true
 	}
 
-	if matchesAny(to.Path, from.Allow) || isTest && matchesAny(to.Path, from.TestAllow) {
+	if slices.Contains(from.Allow, to.Path) || isTest && slices.Contains(from.TestAllow, to.Path) {
 		return true
 	}
 
 	switch from.Category {
-	case categoryPlatform:
+	case categoryPlatform, categoryRuntime:
 		return to.Category == categoryPlatform
-	case categoryTransport:
-		return to.Category == categoryPlatform || to.Category == categoryTransport || isDomainUnit(to)
-	case categoryModule, categorySatellite:
-		return a.domainEdgeAllowed(from, to)
-	case categoryRuntime, categoryTooling:
-		return false
+	case categoryModuleFacade, categoryModuleInternal, categoryModuleTestSupport:
+		return a.moduleEdgeAllowed(from, to)
+	case categoryTooling:
+		return true
 	}
 
 	return false
 }
 
-func (a architecture) domainEdgeAllowed(from, to *packageSpec) bool {
+func (a architecture) moduleEdgeAllowed(from, to *packageSpec) bool {
 	if to.Category == categoryPlatform {
 		return true
 	}
 
-	if !isDomainUnit(to) {
+	if !to.isModuleUnit() {
 		return false
 	}
 
@@ -238,7 +238,7 @@ func (a architecture) domainEdgeAllowed(from, to *packageSpec) bool {
 		return true
 	}
 
-	return to.Contract && slices.Contains(a.Dependencies[from.Module], to.Module)
+	return (to.isFacade() || to.isTestSupport()) && slices.Contains(a.Dependencies[from.Module], to.Module)
 }
 
 func importsOf(pkg packageFacts) []importUse {
@@ -307,12 +307,7 @@ func describe(spec *packageSpec) string {
 		return string(spec.Category)
 	}
 
-	role := "impl"
-	if spec.Contract {
-		role = "contract"
-	}
-
-	return fmt.Sprintf("%s:%s/%s", spec.Category, spec.Module, role)
+	return fmt.Sprintf("%s:%s", spec.Category, spec.Module)
 }
 
 func testMark(isTest bool) string {
@@ -470,9 +465,16 @@ func (a architecture) restrictionViolations() []string {
 
 				importers[pkg.Path] = true
 
-				if !matchesAny(pkg.Path, restriction.Importers) {
+				if !slices.Contains(restriction.Importers, pkg.Path) {
 					out = append(out, fmt.Sprintf("%s: %s must not import %s%s",
 						restriction.Name, pkg.Path, use.Path, testMark(use.Test)))
+
+					continue
+				}
+
+				if restriction.ModuleFileOnly && !use.Test && !pkg.ModuleFile.imports(use.Path) {
+					out = append(out, fmt.Sprintf("%s: %s must import %s from %s only",
+						restriction.Name, pkg.Path, use.Path, moduleFileName))
 				}
 			}
 		}

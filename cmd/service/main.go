@@ -52,9 +52,9 @@ func serve() {
 		Stop:            wired.stop,
 		ServiceDone:     wired.serviceDone,
 		ShutdownTimeout: wired.shutdownTimeout,
-		Readers:         wired.readers,
-		Producer:        wired.producer,
-		Persistence:     wired.persistence,
+		Readers:         wired.client,
+		Producer:        wired.client,
+		Persistence:     wired.processing,
 		Logger:          logger,
 		Fatal:           func(message string, err error) { fatal(logger, message, err) },
 	})

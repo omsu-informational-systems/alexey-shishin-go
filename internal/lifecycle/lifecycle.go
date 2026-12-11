@@ -13,8 +13,8 @@ type Shutdowner interface {
 	Shutdown(ctx context.Context) error
 }
 
-type CloseAller interface {
-	CloseAll()
+type ConsumerCloser interface {
+	CloseConsumers()
 }
 
 type VoidCloser interface {
@@ -28,7 +28,7 @@ type Options struct {
 	Stop            context.CancelFunc
 	ServiceDone     <-chan struct{}
 	ShutdownTimeout time.Duration
-	Readers         CloseAller
+	Readers         ConsumerCloser
 	Producer        io.Closer
 	Persistence     VoidCloser
 	Logger          *slog.Logger
@@ -62,7 +62,7 @@ func Serve(opts *Options) {
 		opts.Logger.Warn("background tasks did not stop in time", "timeout", opts.ShutdownTimeout.String())
 	}
 
-	opts.Readers.CloseAll()
+	opts.Readers.CloseConsumers()
 
 	if err := opts.Producer.Close(); err != nil {
 		opts.Logger.Error("producer close failed", "error", err.Error())

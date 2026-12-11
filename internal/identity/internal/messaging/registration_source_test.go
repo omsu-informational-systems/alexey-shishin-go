@@ -7,79 +7,21 @@ import (
 	"errors"
 	"log/slog"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/omsu-informational-systems/alexey-shishin/internal/identity/internal/messaging"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/identity/internal/registration"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/identity/internal/registrationevents"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/broker"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/events"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/broker/brokertest"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/events/eventstest"
 )
-
-type fakeRawConsumer struct {
-	mu          sync.Mutex
-	queue       []broker.Message
-	fetchErr    error
-	commits     []broker.Message
-	primedMsg   *broker.Message
-	readyResult bool
-}
-
-func (c *fakeRawConsumer) Fetch(_ context.Context) (broker.Message, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	if c.fetchErr != nil {
-		return broker.Message{}, c.fetchErr
-	}
-
-	if len(c.queue) == 0 {
-		return broker.Message{}, errors.New("no more fake messages queued")
-	}
-
-	msg := c.queue[0]
-	c.queue = c.queue[1:]
-
-	return msg, nil
-}
-
-func (c *fakeRawConsumer) Commit(_ context.Context, msg broker.Message) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	c.commits = append(c.commits, msg)
-
-	return nil
-}
-
-func (c *fakeRawConsumer) Prime(_ context.Context) (broker.Message, bool) {
-	if c.primedMsg != nil {
-		return *c.primedMsg, true
-	}
-
-	return broker.Message{}, false
-}
-
-func (c *fakeRawConsumer) Ready() bool { return c.readyResult }
 
 func encodeResultMessage(t *testing.T, causationID, accountID string, status registrationevents.RegistrationStatus) broker.Message {
 	t.Helper()
 
 	payload := registrationevents.RegistrationResultPayload{AccountID: accountID, Status: status}
 	env := eventstest.NewEnvelope(registration.EventTypeRegistrationResult, "corr-x", "platform", &causationID, payload)
-
-	raw, err := json.Marshal(env)
-	if err != nil {
-		t.Fatalf("marshal fixture envelope: %v", err)
-	}
-
-	return broker.Message{Topic: "account.registration.result", Value: raw}
-}
-
-func encodeEnvelopeMessage(t *testing.T, env *events.Envelope) broker.Message {
-	t.Helper()
 
 	raw, err := json.Marshal(env)
 	if err != nil {
@@ -102,12 +44,12 @@ func TestRegistrationSourceFetchSkipsMalformedEnvelopeAndReturnsFirstValidReply(
 
 	malformedEnvelope := broker.Message{Value: []byte("not-json")}
 	wrongEventTypeEnv := eventstest.NewEnvelope("account.registration.request", "corr-x", "platform", nil, registrationevents.RegistrationResultPayload{AccountID: "acc-1", Status: registrationevents.RegistrationStatusRegistered})
-	wrongEventType := encodeEnvelopeMessage(t, &wrongEventTypeEnv)
+	wrongEventType := brokertest.EnvelopeMessage(t, "account.registration.result", &wrongEventTypeEnv)
 	malformedPayloadEnv := eventstest.NewEnvelope(registration.EventTypeRegistrationResult, "corr-x", "platform", nil, "not-an-object")
-	malformedPayload := encodeEnvelopeMessage(t, &malformedPayloadEnv)
+	malformedPayload := brokertest.EnvelopeMessage(t, "account.registration.result", &malformedPayloadEnv)
 	validMessage := encodeResultMessage(t, "event-1", "acc-1", registrationevents.RegistrationStatusRegistered)
 
-	rawConsumer := &fakeRawConsumer{queue: []broker.Message{malformedEnvelope, wrongEventType, malformedPayload, validMessage}}
+	rawConsumer := &brokertest.Consumer{Queue: []broker.Message{malformedEnvelope, wrongEventType, malformedPayload, validMessage}}
 
 	var logs bytes.Buffer
 
@@ -135,7 +77,7 @@ func TestRegistrationSourceFetchSkipsMalformedEnvelopeAndReturnsFirstValidReply(
 func TestRegistrationSourceFetchPropagatesUnderlyingError(t *testing.T) {
 	t.Parallel()
 
-	rawConsumer := &fakeRawConsumer{fetchErr: context.DeadlineExceeded}
+	rawConsumer := &brokertest.Consumer{FetchErr: context.DeadlineExceeded}
 	source := &messaging.RegistrationSource{Consumer: rawConsumer}
 
 	_, err := source.Fetch(context.Background())
@@ -148,7 +90,7 @@ func TestRegistrationSourceCommitDelegatesToReply(t *testing.T) {
 	t.Parallel()
 
 	validMessage := encodeResultMessage(t, "event-1", "acc-1", registrationevents.RegistrationStatusRegistered)
-	rawConsumer := &fakeRawConsumer{queue: []broker.Message{validMessage}}
+	rawConsumer := &brokertest.Consumer{Queue: []broker.Message{validMessage}}
 	source := &messaging.RegistrationSource{Consumer: rawConsumer}
 
 	reply, err := source.Fetch(context.Background())
@@ -160,11 +102,8 @@ func TestRegistrationSourceCommitDelegatesToReply(t *testing.T) {
 		t.Fatalf("unexpected commit error: %v", err)
 	}
 
-	rawConsumer.mu.Lock()
-	defer rawConsumer.mu.Unlock()
-
-	if len(rawConsumer.commits) != 1 || !bytes.Equal(rawConsumer.commits[0].Value, validMessage.Value) {
-		t.Fatalf("expected the underlying message to be committed, got %d commits", len(rawConsumer.commits))
+	if len(rawConsumer.Commits()) != 1 || !bytes.Equal(rawConsumer.Commits()[0].Value, validMessage.Value) {
+		t.Fatalf("expected the underlying message to be committed, got %d commits", len(rawConsumer.Commits()))
 	}
 }
 
@@ -172,7 +111,7 @@ func TestRegistrationSourcePrimeIsOnePassAndDiscardsMalformedMessage(t *testing.
 	t.Parallel()
 
 	malformed := broker.Message{Value: []byte("not-json")}
-	rawConsumer := &fakeRawConsumer{primedMsg: &malformed}
+	rawConsumer := &brokertest.Consumer{Primed: &malformed}
 	source := &messaging.RegistrationSource{Consumer: rawConsumer}
 
 	_, ok := source.Prime(context.Background())
@@ -185,7 +124,7 @@ func TestRegistrationSourcePrimeReturnsValidReply(t *testing.T) {
 	t.Parallel()
 
 	validMessage := encodeResultMessage(t, "event-1", "acc-1", registrationevents.RegistrationStatusRegistered)
-	rawConsumer := &fakeRawConsumer{primedMsg: &validMessage}
+	rawConsumer := &brokertest.Consumer{Primed: &validMessage}
 	source := &messaging.RegistrationSource{Consumer: rawConsumer}
 
 	reply, ok := source.Prime(context.Background())
@@ -201,7 +140,7 @@ func TestRegistrationSourcePrimeReturnsValidReply(t *testing.T) {
 func TestRegistrationSourceReady(t *testing.T) {
 	t.Parallel()
 
-	rawConsumer := &fakeRawConsumer{readyResult: true}
+	rawConsumer := &brokertest.Consumer{ReadyResult: true}
 
 	source := &messaging.RegistrationSource{Consumer: rawConsumer}
 	if !source.Ready() {
