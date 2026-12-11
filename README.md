@@ -168,7 +168,7 @@ curl -i localhost:8080/health
 ## Проверка исходящей рекомендации
 
 Перед отправкой в `strategy.recommendation.created` каждая рекомендация проходит
-проверку формата сообщения платформы (`internal/messaging`): тип события, версия схемы,
+проверку формата сообщения платформы (`internal/processing/internal/messaging`): тип события, версия схемы,
 связь с исходной свечой, совпадение `producer`, `accountId`, `strategyId` и `groupId` с
 регистрацией, допустимые `signal`, `confidence`, `suggestedQuantity` и `dataQuality`,
 непустые обязательные поля, `metadata` как объект. Сообщение, не прошедшее проверку, не
@@ -208,7 +208,7 @@ curl -i localhost:8080/health
 ## Состояние и восстановление
 
 В PostgreSQL хранятся свечи, рекомендации, конверт и состояние серий `run_id` + `ticker`.
-Схему создают только миграции из `internal/postgres/migrations/`, они применяются при каждом старте.
+Схему создают только миграции из `internal/processing/internal/postgres/migrations/`, они применяются при каждом старте.
 
 Свеча обрабатывается так: проверка по `eventId` → решение стратегии → одна транзакция
 (свеча, состояние, рекомендация) → публикация → `published_at`. 
@@ -255,13 +255,13 @@ go test ./...
 Kafka-зависимые пакеты тестируются через fake Producer/Consumer — без
 обращения к реальному брокеру.
 
-Интеграционные тесты `internal/postgres` и `internal/ledger` идут на реальном PostgreSQL:
+Интеграционные тесты пакетов `postgres` и `ledger` модуля `internal/processing` идут на реальном PostgreSQL:
 нужна переменная `POSTGRES_TEST_DSN`, без неё они пропускаются (`t.Skip`). Временный
 контейнер на порту 55432 не пересекается с БД из compose:
 
 ```bash
 docker run --rm -d --name vwap-it-pg -e POSTGRES_PASSWORD=test -p 127.0.0.1:55432:5432 postgres:17-alpine
-POSTGRES_TEST_DSN='postgres://postgres:test@127.0.0.1:55432/postgres?sslmode=disable' go test -v -count=1 ./internal/postgres/... ./internal/ledger/...
+POSTGRES_TEST_DSN='postgres://postgres:test@127.0.0.1:55432/postgres?sslmode=disable' go test -v -count=1 ./internal/processing/...
 docker stop vwap-it-pg
 ```
 
