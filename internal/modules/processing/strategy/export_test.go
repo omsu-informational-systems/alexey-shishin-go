@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/identity/account"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/identity/account/accounttest"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/market/market"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/identity"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/identity/accounttest"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
 )
 
 type wireInstrument struct {
@@ -45,8 +45,8 @@ type wireEnvelope struct {
 	Payload       json.RawMessage `json:"payload"`
 }
 
-func testIdentity() account.Identity {
-	return accounttest.IdentityWith(account.IdentitySpec{
+func testIdentity() identity.Identity {
+	return accounttest.IdentityWith(identity.IdentitySpec{
 		SecretKey:   "secret-xyz",
 		AccountID:   "acc-1",
 		GroupID:     "group-1",

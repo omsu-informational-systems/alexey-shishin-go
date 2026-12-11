@@ -5,11 +5,11 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/identity/account"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/identity/internal/account"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/identity/internal/heartbeatevents"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/clock"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/events"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/ids"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/events"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/events/heartbeatevents"
 )
 
 const (

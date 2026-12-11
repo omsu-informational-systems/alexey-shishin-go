@@ -1,7 +1,7 @@
 package strategy
 
 import (
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/market/market"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
 )
 
 type State interface {

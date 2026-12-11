@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/market/candles"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market/internal/candles"
 )
 
 func TestStatsSeparatesStateByRunIDAndTicker(t *testing.T) {

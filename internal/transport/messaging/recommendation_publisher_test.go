@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/identity/account"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/identity/account/accounttest"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/identity"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/identity/accounttest"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/processing/strategy"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/events"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/fixtures"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/events"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/events/recommendationevents"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/messaging"
 )
@@ -23,7 +23,7 @@ import (
 func goldenRecommendationPath(t *testing.T, name string) string {
 	t.Helper()
 
-	return filepath.Join(fixtures.EventsTestdata(t), "recommendations", name)
+	return filepath.Join(fixtures.WireTestdata(t), "recommendations", name)
 }
 
 type goldenEnvelope struct {
@@ -142,11 +142,11 @@ func recommendationFromEnvelope(
 	return rec
 }
 
-func publishAndMarshal(t *testing.T, identity *account.Identity, rec strategy.Recommendation) []byte {
+func publishAndMarshal(t *testing.T, registered *identity.Identity, rec strategy.Recommendation) []byte {
 	t.Helper()
 
 	producer := &fakeRawProducer{}
-	publisher := &messaging.RecommendationPublisher{Producer: producer, Identity: *identity}
+	publisher := &messaging.RecommendationPublisher{Producer: producer, Identity: *registered}
 
 	if err := publisher.Publish(context.Background(), "strategy.recommendation.created", rec.EventID(), rec); err != nil {
 		t.Fatalf("publish: %v", err)
@@ -167,7 +167,7 @@ func publishAndMarshal(t *testing.T, identity *account.Identity, rec strategy.Re
 func TestNewRecommendationPublisherRejectsNilProducer(t *testing.T) {
 	t.Parallel()
 
-	if _, err := messaging.NewRecommendationPublisher(nil, account.Identity{}); err == nil {
+	if _, err := messaging.NewRecommendationPublisher(nil, identity.Identity{}); err == nil {
 		t.Fatal("expected an error for a nil producer")
 	}
 }
@@ -177,7 +177,7 @@ func TestRecommendationPublisherRejectsInvalidEnvelopeWithoutProducing(t *testin
 
 	sample := loadWireSample(t)
 	rec := recommendationFromEnvelope(t, &sample.env, sample.payload)
-	foreign := accounttest.IdentityWith(account.IdentitySpec{
+	foreign := accounttest.IdentityWith(identity.IdentitySpec{
 		SecretKey:   "foreign-secret",
 		AccountID:   "intruder-account",
 		ServiceName: sample.env.Producer,
@@ -236,7 +236,7 @@ func TestRecommendationPublisherRebuildsWireSampleByteForByte(t *testing.T) {
 
 	rec := recommendationFromEnvelope(t, &env, payload)
 
-	identity, err := account.NewIdentity(account.IdentitySpec{
+	registered, err := identity.NewIdentity(identity.IdentitySpec{
 		SecretKey:    payload.SecretKey,
 		AccountID:    payload.AccountID,
 		AccountName:  "golden",
@@ -249,7 +249,7 @@ func TestRecommendationPublisherRebuildsWireSampleByteForByte(t *testing.T) {
 		t.Fatalf("new identity: %v", err)
 	}
 
-	got := publishAndMarshal(t, &identity, rec)
+	got := publishAndMarshal(t, &registered, rec)
 	if !bytes.Equal(want, got) {
 		t.Fatalf("golden mismatch:\n--- want ---\n%s\n--- got ---\n%s", want, got)
 	}
@@ -267,7 +267,7 @@ func TestRecommendationPublisherRebuildsLegacySecretlessByteForByte(t *testing.T
 
 	rec := recommendationFromEnvelope(t, &env, payload)
 
-	identity, err := account.NewIdentity(account.IdentitySpec{
+	registered, err := identity.NewIdentity(identity.IdentitySpec{
 		SecretKey:    "irrelevant-not-in-golden",
 		AccountID:    payload.AccountID,
 		AccountName:  "golden",
@@ -280,7 +280,7 @@ func TestRecommendationPublisherRebuildsLegacySecretlessByteForByte(t *testing.T
 		t.Fatalf("new identity: %v", err)
 	}
 
-	got := publishAndMarshal(t, &identity, rec)
+	got := publishAndMarshal(t, &registered, rec)
 
 	var row map[string]any
 	if unmarshalErr := json.Unmarshal(got, &row); unmarshalErr != nil {
@@ -315,7 +315,7 @@ func TestRecommendationPublisherNeverLogsSecretKeyOrFullPayload(t *testing.T) {
 
 	producer := &fakeRawProducer{}
 
-	identity, err := account.NewIdentity(account.IdentitySpec{
+	registered, err := identity.NewIdentity(identity.IdentitySpec{
 		SecretKey:    "super-secret",
 		AccountID:    "acc-1",
 		AccountName:  "name",
@@ -328,7 +328,7 @@ func TestRecommendationPublisherNeverLogsSecretKeyOrFullPayload(t *testing.T) {
 		t.Fatalf("new identity: %v", err)
 	}
 
-	publisher := &messaging.RecommendationPublisher{Producer: producer, Identity: identity}
+	publisher := &messaging.RecommendationPublisher{Producer: producer, Identity: registered}
 
 	decision, err := strategy.NewHold(strategy.DataQualityOK, "reason", "NO_SIGNAL", strategy.Diagnostics{})
 	if err != nil {

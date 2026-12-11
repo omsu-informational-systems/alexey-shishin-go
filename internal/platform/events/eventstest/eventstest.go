@@ -3,8 +3,8 @@ package eventstest
 import (
 	"time"
 
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/events"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/ids"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/events"
 )
 
 func NewEnvelope(eventType, correlationID, producer string, causationID *string, payload any) events.Envelope {

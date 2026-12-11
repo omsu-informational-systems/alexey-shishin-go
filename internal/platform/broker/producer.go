@@ -9,8 +9,8 @@ import (
 
 	kafka "github.com/segmentio/kafka-go"
 
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/events"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/retry"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/events"
 )
 
 type messageWriter interface {
@@ -22,7 +22,7 @@ type ProducerParams struct {
 	Brokers      []string
 	Transport    *kafka.Transport
 	Logger       *slog.Logger
-	Liveness     livenessRecorder
+	Liveness     LivenessRecorder
 	MaxAttempts  int
 	BackoffMin   time.Duration
 	BackoffMax   time.Duration
@@ -35,7 +35,7 @@ type KafkaProducer struct {
 	backoffMin  time.Duration
 	backoffMax  time.Duration
 	logger      *slog.Logger
-	liveness    livenessRecorder
+	liveness    LivenessRecorder
 }
 
 func NewKafkaProducer(params ProducerParams) *KafkaProducer {
@@ -59,7 +59,7 @@ func NewKafkaProducer(params ProducerParams) *KafkaProducer {
 }
 
 func newProducer(
-	writer messageWriter, logger *slog.Logger, liveness livenessRecorder,
+	writer messageWriter, logger *slog.Logger, liveness LivenessRecorder,
 	maxAttempts int, backoffMin, backoffMax time.Duration,
 ) *KafkaProducer {
 	if maxAttempts <= 0 {

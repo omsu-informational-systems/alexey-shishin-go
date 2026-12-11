@@ -3,7 +3,7 @@ package vwap
 import (
 	"time"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/market/market"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
 )
 
 const typicalPriceComponents = 3.0

@@ -11,11 +11,14 @@ import (
 
 	kafka "github.com/segmentio/kafka-go"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/broker"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/events/eventstest"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/events/heartbeatevents"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/events/registrationevents"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/broker"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/events/eventstest"
 )
+
+type samplePayload struct {
+	SecretKey string `json:"secretKey"`
+	AccountID string `json:"accountId"`
+}
 
 type fakeWriter struct {
 	failTimes int
@@ -48,7 +51,7 @@ func TestProduceSucceedsAfterTransientRetries(t *testing.T) {
 	liveness := broker.NewLivenessChecker("kafka-producer")
 	p := broker.NewTestProducer(w, nil, liveness, 5, time.Millisecond, 5*time.Millisecond)
 
-	event := eventstest.NewEnvelope("account.service.heartbeat", "corr-1", "vwap-reversion", nil, heartbeatevents.HeartbeatPayload{})
+	event := eventstest.NewEnvelope("account.service.heartbeat", "corr-1", "vwap-reversion", nil, samplePayload{})
 
 	if err := p.Produce(context.Background(), "account.service.heartbeat", "acc-1", event); err != nil {
 		t.Fatalf("expected success after retries, got error: %v", err)
@@ -71,7 +74,7 @@ func TestProduceGivesUpAfterMaxAttemptsAndRecordsDown(t *testing.T) {
 	liveness := broker.NewLivenessChecker("kafka-producer")
 	p := broker.NewTestProducer(w, nil, liveness, 3, time.Millisecond, time.Millisecond)
 
-	event := eventstest.NewEnvelope("account.service.heartbeat", "corr-1", "vwap-reversion", nil, heartbeatevents.HeartbeatPayload{})
+	event := eventstest.NewEnvelope("account.service.heartbeat", "corr-1", "vwap-reversion", nil, samplePayload{})
 
 	err := p.Produce(context.Background(), "account.service.heartbeat", "acc-1", event)
 	if err == nil {
@@ -107,7 +110,7 @@ func TestProduceNeverLogsSecretPayload(t *testing.T) {
 	const secret = "top-secret-kafka-password"
 
 	event := eventstest.NewEnvelope("account.registration.request", "corr-1", "vwap-reversion", nil,
-		registrationevents.RegistrationRequestPayload{SecretKey: secret, AccountID: "acc-1"})
+		samplePayload{SecretKey: secret, AccountID: "acc-1"})
 
 	if err := p.Produce(context.Background(), "account.registration.request", "acc-1", event); err != nil {
 		t.Fatalf("unexpected error: %v", err)

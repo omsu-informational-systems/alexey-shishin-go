@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/broker"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/health"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/broker"
 )
 
 func TestDefaultPolicyMatchesCurrentBehavior(t *testing.T) {

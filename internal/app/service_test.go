@@ -8,15 +8,17 @@ import (
 	"time"
 
 	"github.com/omsu-informational-systems/alexey-shishin/internal/app"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/identity/registration"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/identity"
 )
 
 type fakeRegistrar struct {
-	result registration.Result
+	result identity.RegistrationResult
 	err    error
 }
 
-func (r fakeRegistrar) Run(context.Context) (registration.Result, error) { return r.result, r.err }
+func (r fakeRegistrar) Run(context.Context) (identity.RegistrationResult, error) {
+	return r.result, r.err
+}
 
 type fakeRunner struct {
 	calls   atomic.Int32
@@ -59,7 +61,7 @@ func TestRunStartsNoRunnerWhenRegistrationRejected(t *testing.T) {
 
 	r := newFakeRunner()
 	s := &app.Service{
-		Registrar:    fakeRegistrar{result: registration.Result{Status: registration.StatusRejected, Reason: "bad"}},
+		Registrar:    fakeRegistrar{result: identity.RegistrationResult{Status: identity.StatusRejected, Reason: "bad"}},
 		OnRegistered: []app.Runner{r},
 	}
 
@@ -75,7 +77,7 @@ func TestRunStartsEveryRunnerWhenRegistered(t *testing.T) {
 
 	first, second := newFakeRunner(), newFakeRunner()
 	s := &app.Service{
-		Registrar:    fakeRegistrar{result: registration.Result{Status: registration.StatusRegistered}},
+		Registrar:    fakeRegistrar{result: identity.RegistrationResult{Status: identity.StatusRegistered}},
 		OnRegistered: []app.Runner{first, second},
 	}
 
@@ -118,10 +120,10 @@ func TestRunReturnsWhenContextCancelledDuringRegistration(t *testing.T) {
 	t.Parallel()
 
 	r := newFakeRunner()
-	blocking := app.RegistrarFunc(func(ctx context.Context) (registration.Result, error) {
+	blocking := app.RegistrarFunc(func(ctx context.Context) (identity.RegistrationResult, error) {
 		<-ctx.Done()
 
-		return registration.Result{}, ctx.Err()
+		return identity.RegistrationResult{}, ctx.Err()
 	})
 	s := &app.Service{Registrar: blocking, OnRegistered: []app.Runner{r}}
 
@@ -141,7 +143,7 @@ func TestRunWaitsForRunnersAndReturnsOnContextCancel(t *testing.T) {
 
 	r := newFakeRunner()
 	s := &app.Service{
-		Registrar:    fakeRegistrar{result: registration.Result{Status: registration.StatusRegistered}},
+		Registrar:    fakeRegistrar{result: identity.RegistrationResult{Status: identity.StatusRegistered}},
 		OnRegistered: []app.Runner{r},
 	}
 

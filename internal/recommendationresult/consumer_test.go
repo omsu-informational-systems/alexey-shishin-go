@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/identity/account/accounttest"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/identity/accounttest"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/clock"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/recommendationresult"
 )

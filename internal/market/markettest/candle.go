@@ -3,7 +3,7 @@ package markettest
 import (
 	"time"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/market/market"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market/internal/market"
 )
 
 const defaultVolume = 1000

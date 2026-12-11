@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/broker"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/events"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/recommendationresult"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/broker"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/events"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/events/recommendationevents"
 )
 

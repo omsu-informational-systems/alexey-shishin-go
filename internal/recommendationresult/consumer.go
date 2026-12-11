@@ -6,7 +6,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/identity/account"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/identity"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/clock"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/retry"
 )
@@ -24,7 +24,7 @@ type Tally struct {
 
 type Consumer struct {
 	Source   Source
-	Identity account.Identity
+	Identity identity.Identity
 	Logger   *slog.Logger
 	Clock    clock.Clock
 

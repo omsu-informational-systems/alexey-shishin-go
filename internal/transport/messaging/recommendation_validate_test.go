@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/identity/account"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/events"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/identity"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/events"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/events/recommendationevents"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/messaging"
 )
@@ -20,13 +20,13 @@ import (
 type wireSample struct {
 	env      events.Envelope
 	payload  recommendationevents.RecommendationCreatedPayload
-	identity account.Identity
+	identity identity.Identity
 }
 
-func identityOfWire(t *testing.T, env *events.Envelope, payload *recommendationevents.RecommendationCreatedPayload) account.Identity {
+func identityOfWire(t *testing.T, env *events.Envelope, payload *recommendationevents.RecommendationCreatedPayload) identity.Identity {
 	t.Helper()
 
-	identity, err := account.NewIdentity(account.IdentitySpec{
+	registered, err := identity.NewIdentity(identity.IdentitySpec{
 		SecretKey:    "identity-secret",
 		AccountID:    payload.AccountID,
 		AccountName:  "golden",
@@ -39,7 +39,7 @@ func identityOfWire(t *testing.T, env *events.Envelope, payload *recommendatione
 		t.Fatalf("new identity: %v", err)
 	}
 
-	return identity
+	return registered
 }
 
 func loadWireSample(t *testing.T) wireSample {

@@ -5,9 +5,9 @@ import (
 	"math"
 	"strings"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/identity/account"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/identity"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/processing/strategy"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/events"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/events"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/events/recommendationevents"
 )
 
@@ -34,12 +34,12 @@ func (p *problemList) addAll(more problemList) {
 func validateRecommendationEnvelope(
 	env *events.Envelope,
 	payload *recommendationevents.RecommendationCreatedPayload,
-	identity *account.Identity,
+	registered *identity.Identity,
 ) error {
 	var problems problemList
 
 	problems.addAll(envelopeProblems(env, payload))
-	problems.addAll(identityProblems(env, payload, identity))
+	problems.addAll(identityProblems(env, payload, registered))
 	problems.addAll(requiredPayloadFieldProblems(payload))
 	problems.addAll(signalProblems(payload))
 	problems.addAll(metadataProblems(payload))
@@ -75,16 +75,16 @@ func envelopeProblems(
 func identityProblems(
 	env *events.Envelope,
 	payload *recommendationevents.RecommendationCreatedPayload,
-	identity *account.Identity,
+	registered *identity.Identity,
 ) problemList {
 	var problems problemList
 
-	problems.require(env.Producer == identity.ServiceName(), "producer: must equal the registered serviceName")
-	problems.require(payload.AccountID == identity.AccountID(), "payload.accountId: must equal the registered accountId")
+	problems.require(env.Producer == registered.ServiceName(), "producer: must equal the registered serviceName")
+	problems.require(payload.AccountID == registered.AccountID(), "payload.accountId: must equal the registered accountId")
 	problems.require(
-		payload.StrategyID == identity.StrategyID(), "payload.strategyId: must equal the registered strategyId",
+		payload.StrategyID == registered.StrategyID(), "payload.strategyId: must equal the registered strategyId",
 	)
-	problems.require(payload.GroupID == identity.GroupID(), "payload.groupId: must equal the registered groupId")
+	problems.require(payload.GroupID == registered.GroupID(), "payload.groupId: must equal the registered groupId")
 	problems.require(payload.SecretKey != "", "payload.secretKey: missing")
 
 	return problems

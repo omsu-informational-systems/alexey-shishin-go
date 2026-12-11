@@ -2,16 +2,15 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
-	kafka "github.com/segmentio/kafka-go"
-
 	"github.com/omsu-informational-systems/alexey-shishin/internal/config"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/identity/account"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/identity"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/broker"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/clock"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/recommendationresult"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/broker"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/messaging"
 )
 
@@ -21,42 +20,37 @@ const (
 )
 
 type resultWiring struct {
-	cfg      config.Config
-	logger   *slog.Logger
-	dialer   *kafka.Dialer
-	identity account.Identity
-	readers  *closerSet
+	cfg        config.Config
+	logger     *slog.Logger
+	opener     broker.ConsumerOpener
+	registered identity.Identity
 }
 
 func newResultWiring(
 	cfg config.Config,
 	logger *slog.Logger,
-	dialer *kafka.Dialer,
-	identity account.Identity,
-	readers *closerSet,
+	opener broker.ConsumerOpener,
+	registered identity.Identity,
 ) *resultWiring {
-	return &resultWiring{cfg: cfg, logger: logger, dialer: dialer, identity: identity, readers: readers}
+	return &resultWiring{cfg: cfg, logger: logger, opener: opener, registered: registered}
 }
 
 func (w *resultWiring) run(ctx context.Context) {
-	resultReader, err := broker.NewKafkaConsumer(ctx, broker.ConsumerParams{
-		Brokers:        w.cfg.KafkaBootstrapServers,
+	resultReader, err := w.opener.OpenConsumer(ctx, broker.ConsumerSpec{
 		Topic:          w.cfg.TopicRecommendationResult,
-		GroupID:        broker.GroupID(w.cfg.KafkaGroupID, recommendationResultGroupSuffix),
-		Dialer:         w.dialer,
-		Logger:         w.logger,
+		GroupSuffix:    recommendationResultGroupSuffix,
 		StartOffset:    broker.LastOffset,
 		CommitInterval: recommendationResultCommitEvery,
 	})
+	if errors.Is(err, broker.ErrClosed) {
+		return
+	}
+
 	if err != nil {
 		if ctx.Err() == nil {
 			w.logger.Error("recommendation result reader setup failed", "error", err.Error())
 		}
 
-		return
-	}
-
-	if !w.readers.Add(resultReader) {
 		return
 	}
 
@@ -69,7 +63,7 @@ func (w *resultWiring) run(ctx context.Context) {
 
 	consumer := &recommendationresult.Consumer{
 		Source:   resultSource,
-		Identity: w.identity,
+		Identity: w.registered,
 		Logger:   w.logger,
 		Clock:    clock.System(),
 	}

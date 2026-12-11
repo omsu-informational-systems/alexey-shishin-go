@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/market/market"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/processing/strategy"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/fixtures"
 )
@@ -19,7 +19,7 @@ var updateGolden = flag.Bool("update", false, "regenerate golden files from the 
 func goldenPath(t *testing.T, relPath string) string {
 	t.Helper()
 
-	return filepath.Join(fixtures.EventsTestdata(t), relPath)
+	return filepath.Join(fixtures.WireTestdata(t), relPath)
 }
 
 func checkGolden(t *testing.T, relPath string, got []byte) {

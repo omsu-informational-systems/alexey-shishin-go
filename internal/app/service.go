@@ -5,20 +5,20 @@ import (
 	"log/slog"
 	"sync"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/identity/registration"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/identity"
 )
 
 type registrar interface {
-	Run(ctx context.Context) (registration.Result, error)
+	Run(ctx context.Context) (identity.RegistrationResult, error)
 }
 
 type Runner interface {
 	Run(ctx context.Context)
 }
 
-type RegistrarFunc func(ctx context.Context) (registration.Result, error)
+type RegistrarFunc func(ctx context.Context) (identity.RegistrationResult, error)
 
-func (f RegistrarFunc) Run(ctx context.Context) (registration.Result, error) { return f(ctx) }
+func (f RegistrarFunc) Run(ctx context.Context) (identity.RegistrationResult, error) { return f(ctx) }
 
 type RunnerFunc func(ctx context.Context)
 
@@ -48,7 +48,7 @@ func (s *Service) Run(ctx context.Context) {
 		return
 	}
 
-	if result.Status != registration.StatusRegistered {
+	if result.Status != identity.StatusRegistered {
 		s.log().Error("registration rejected by platform", "reason", result.Reason)
 
 		return

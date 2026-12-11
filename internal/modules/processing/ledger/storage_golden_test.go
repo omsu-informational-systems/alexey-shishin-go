@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/market/market"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/processing/ledger"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/processing/strategy"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/processing/strategy/vwap"
@@ -21,7 +21,7 @@ import (
 func goldenEventsPath(t *testing.T, relPath string) string {
 	t.Helper()
 
-	return filepath.Join(fixtures.EventsTestdata(t), relPath)
+	return filepath.Join(fixtures.WireTestdata(t), relPath)
 }
 
 func readGoldenEvents(t *testing.T, relPath string) []byte {

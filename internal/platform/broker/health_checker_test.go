@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/broker"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/health"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/broker"
 )
 
 func TestLivenessCheckerStartsUnknown(t *testing.T) {

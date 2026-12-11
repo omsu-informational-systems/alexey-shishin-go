@@ -5,10 +5,19 @@ import (
 	"testing"
 	"time"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/events"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/events/candleevents"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/events/registrationevents"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/events"
 )
+
+type samplePayload struct {
+	RunID          string `json:"runId"`
+	Ticker         string `json:"ticker"`
+	SequenceNumber int64  `json:"sequenceNumber"`
+	Open           string `json:"open"`
+	High           string `json:"high"`
+	Low            string `json:"low"`
+	Close          string `json:"close"`
+	Volume         int64  `json:"volume"`
+}
 
 type fixedClock struct{ at time.Time }
 
@@ -26,9 +35,9 @@ func TestEnvelopeRoundTrip(t *testing.T) {
 	t.Parallel()
 
 	causationID := "cause-123"
-	payload := candleevents.CandleClosedPayload{
+	payload := samplePayload{
 		RunID:          "run-1",
-		Instrument:     candleevents.Instrument{Ticker: "SBER"},
+		Ticker:         "SBER",
 		SequenceNumber: 42,
 		Open:           "100.50",
 		High:           "101.00",
@@ -66,7 +75,7 @@ func TestEnvelopeRoundTrip(t *testing.T) {
 		t.Fatalf("unexpected causationId: %v", decoded.CausationID)
 	}
 
-	var decodedPayload candleevents.CandleClosedPayload
+	var decodedPayload samplePayload
 	if err := decoded.DecodePayload(&decodedPayload); err != nil {
 		t.Fatalf("decode payload: %v", err)
 	}
@@ -80,7 +89,7 @@ func TestEnvelopeCausationIDSerializedAsNullWhenNil(t *testing.T) {
 	t.Parallel()
 
 	factory := testEnvelopeFactory("event-2", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	e := factory.New("account.registration.request", "corr-2", "vwap-reversion", nil, registrationevents.RegistrationRequestPayload{})
+	e := factory.New("account.registration.request", "corr-2", "vwap-reversion", nil, samplePayload{})
 
 	raw, err := json.Marshal(e)
 	if err != nil {

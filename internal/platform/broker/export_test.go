@@ -11,14 +11,14 @@ import (
 const UnavailableDetails = unavailableDetails
 
 func NewTestConsumer(
-	reader messageReader, topic, groupID string, logger *slog.Logger, liveness livenessRecorder,
+	reader messageReader, topic, groupID string, logger *slog.Logger, liveness LivenessRecorder,
 	maxAttempts int, backoffMin, backoffMax time.Duration,
 ) *KafkaConsumer {
 	return newConsumer(reader, topic, groupID, logger, liveness, maxAttempts, backoffMin, backoffMax)
 }
 
 func NewTestProducer(
-	writer messageWriter, logger *slog.Logger, liveness livenessRecorder,
+	writer messageWriter, logger *slog.Logger, liveness LivenessRecorder,
 	maxAttempts int, backoffMin, backoffMax time.Duration,
 ) *KafkaProducer {
 	return newProducer(writer, logger, liveness, maxAttempts, backoffMin, backoffMax)
@@ -32,7 +32,7 @@ func AwaitKafkaTopic(ctx context.Context, params ConsumerParams, verify func(con
 	return awaitTopic(ctx, params, verify)
 }
 
-func NewTestErrorLogger(logger *slog.Logger, liveness livenessRecorder, role, topic string) kafka.LoggerFunc {
+func NewTestErrorLogger(logger *slog.Logger, liveness LivenessRecorder, role, topic string) kafka.LoggerFunc {
 	return errorLogger(logger, liveness, role, topic)
 }
 
@@ -58,4 +58,8 @@ func (m Message) SourcePartition() int {
 
 func (p *KafkaProducer) TestWriter() any {
 	return p.writer
+}
+
+func (c *Client) SetOpener(open func(context.Context, ConsumerParams) (Consumer, error)) {
+	c.open = open
 }

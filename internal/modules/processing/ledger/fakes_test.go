@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/identity/account"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/identity/account/accounttest"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/market/market"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/identity"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/identity/accounttest"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/processing/ledger"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/processing/strategy"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/processing/strategy/vwap"
@@ -165,7 +165,7 @@ func (s *fakeStore) LastProcessedSequenceNumber(context.Context) (ledger.Sequenc
 type recordingPublisher struct {
 	events   []strategy.Recommendation
 	err      error
-	identity account.Identity
+	identity identity.Identity
 }
 
 func (p *recordingPublisher) Publish(_ context.Context, _, _ string, recommendation strategy.Recommendation) error {
@@ -238,8 +238,8 @@ func (p *recordingPublisher) last(t *testing.T) publishedRecommendationFields {
 	return roundTripped
 }
 
-func testIdentity() account.Identity {
-	return accounttest.IdentityWith(account.IdentitySpec{
+func testIdentity() identity.Identity {
+	return accounttest.IdentityWith(identity.IdentitySpec{
 		SecretKey:   "secret-xyz",
 		AccountID:   "acc-1",
 		GroupID:     "group-1",

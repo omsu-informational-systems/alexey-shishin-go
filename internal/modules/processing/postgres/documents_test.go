@@ -89,7 +89,7 @@ func goldenCandleRecord() ledger.CandleRecord {
 func readGoldenCandlePayload(t *testing.T) []byte {
 	t.Helper()
 
-	data, err := os.ReadFile(filepath.Join(fixtures.EventsTestdata(t), "candle-payload.json"))
+	data, err := os.ReadFile(filepath.Join(fixtures.WireTestdata(t), "candle-payload.json"))
 	if err != nil {
 		t.Fatalf("read golden candle payload: %v", err)
 	}
@@ -161,7 +161,7 @@ func TestEncodeDecodeCandlePayloadIsLossless(t *testing.T) {
 func readGoldenRecommendationEnvelope(t *testing.T, name string) []byte {
 	t.Helper()
 
-	data, err := os.ReadFile(filepath.Join(fixtures.EventsTestdata(t), "recommendations", name))
+	data, err := os.ReadFile(filepath.Join(fixtures.WireTestdata(t), "recommendations", name))
 	if err != nil {
 		t.Fatalf("read golden recommendation envelope %s: %v", name, err)
 	}

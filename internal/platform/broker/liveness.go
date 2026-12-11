@@ -1,10 +1,10 @@
 package broker
 
-type livenessRecorder interface {
+type LivenessRecorder interface {
 	Record(error)
 }
 
-func recordIfSet(l livenessRecorder, err error) {
+func recordIfSet(l LivenessRecorder, err error) {
 	if l != nil {
 		l.Record(err)
 	}

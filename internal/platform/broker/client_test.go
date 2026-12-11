@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/broker"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/broker"
 )
 
 func TestNewDialerBuildsSCRAMSHA256Mechanism(t *testing.T) {
