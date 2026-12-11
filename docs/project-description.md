@@ -495,36 +495,35 @@ fitness-тесты направления импортов `internal/archtest`. 
 
 ![C4-диаграмма контекста: vwap-reversion, куратор, студент-оператор и платформа omsu.7bits.it](diagrams/c4-context.svg)
 
-Компоненты сервиса: `main` собирает зависимости (в том числе `vwap.Reversion` из
-параметров `VWAP_*` в `config`), перед регистрацией ждёт БД, применяет миграции и
-восстанавливает состояние через `ledger`, а остановку отдаёт `lifecycle`; `app` запускает
-регистрацию, а после `REGISTERED` — heartbeat, приём свечей и чтение результатов
-рекомендаций (`recommendationresult`, порт `Source` реализует `messaging`); `candles` читает свечи через
-порт `Source`, который реализует `messaging`, и передаёт корректную свечу в
-`ledger.RetryingHandler`, а тот — в `internal/processing/internal/strategy`. Внутри него `FreshnessGuard`
-проверяет возраст свечи, `Handler` формирует рекомендацию, а `ContractGuard` проверяет
-решение стратегии: отдельного блока на схеме у них нет. Решение по свече считает
-`internal/processing/internal/strategy/vwap` (Strategy Engine (VWAP): окно по `runId` + тикер и торговой дате,
-сигналы `BUY`/`SELL`/`HOLD`); для устаревшей свечи `FreshnessGuard` только обновляет его
-окно (`Observe`), рекомендацию не публикует. Конверты Kafka собирает `messaging`
-(рекомендации, регистрация) и `heartbeat`, транспорт — `internal/platform/broker`:
+Компоненты сервиса: `main` — composition root (`cmd/service`): читает `config`, собирает три
+модуля-фасада `identity`, `market`, `processing` и клиент Kafka `platform/broker`, строит
+реестр `health` и запускает HTTP-сервер, а остановку отдаёт `lifecycle`. `app` запускает
+регистрацию (`identity`), а после `REGISTERED` — heartbeat (`identity`), приём свечей
+(`market`) и чтение результатов рекомендаций (`processing`). `market` читает свечи из Kafka и
+передаёт корректную свечу в обработчик `processing`: `ledger` пишет журнал и повторяет запись
+при временных сбоях, `FreshnessGuard` проверяет возраст свечи, `Handler` формирует
+рекомендацию, `ContractGuard` проверяет решение стратегии, а решение по свече считает
+`strategy/vwap` (окно по `runId` + тикер и торговой дате, сигналы `BUY`/`SELL`/`HOLD`); для
+устаревшей свечи `FreshnessGuard` только обновляет окно (`Observe`), рекомендацию не
+публикует. Состояние и журнал хранятся в PostgreSQL 17 (`postgres`, миграции
+`000001..000004`). Конверты Kafka собирают адаптеры внутри модулей, транспорт —
+`platform/broker`:
 
-![C4-диаграмма компонентов vwap-reversion: пакеты internal, адаптеры messaging и broker, вызовы до Kafka платформы и до PostgreSQL](diagrams/c4-component-service.svg)
+![C4-диаграмма компонентов vwap-reversion: composition root cmd/service, модули identity, market, processing, платформа (Kafka-клиент, health, HTTP), вызовы до Kafka платформы и до PostgreSQL](diagrams/c4-component-service.svg)
 
-`ledger` (журнал, восстановление, повтор) и `postgres` (хранилище и миграции) показаны
-отдельными блоками, PostgreSQL 17 — хранилищем под ними; `State Codec (VWAP v1)` кодирует
-состояние серии для `postgres` по порту `ledger.StateCodec`. Таблицы БД и топики Kafka
-перечислены в таблице связей под схемой, а состав таблиц — в разделе «Хранилище
+Модуль показан одним узлом за фасадом (`api.go`, `module.go`): его пакеты недоступны снаружи
+по правилу Go `internal/`, поэтому внутренние пакеты на схеме не рисуются. Таблицы БД и
+топики Kafka перечислены в таблице связей под схемой, а состав таблиц — в разделе «Хранилище
 состояния».
 
-Стрелка на схеме — вызов, а не импорт: `messaging` реализует порты `candles`,
-`registration`, `recommendationresult` и `strategy`, поэтому в коде импортирует их, а не наоборот. Зависимости
-направлены внутрь: домен (`market`, `strategy`, `strategy/vwap`, `account`) не импортирует
-`platform/events`, `platform/broker`, `messaging`, `platform/httpserver`, `config`, `kafka-go` и `pgx`; `candles`,
-`registration`, `recommendationresult`, `app` и `ledger` — тоже; `postgres` не импортирует `events` и `strategy`;
-`messaging` каждого модуля импортируется только из `module.go` этого модуля. `market`, `platform/events` и
-пакеты `*events`, `clock`, `ids`, `retry` и `account` на схеме не показаны: у них нет вызовов между
-компонентами, только типы. Правила проверяет `internal/archtest`.
+Стрелка на схеме — вызов, а не импорт: `processing` импортирует `identity` и `market`, а
+`identity` и `market` не импортируют друг друга и `processing`; их вызовы вниз идут через
+порты (`identity.CandleCounters`, `identity.RecommendationCounter`, `market.CandleHandler`),
+которые подключает `main`. Зависимости направлены внутрь: `platform` не импортирует модули;
+модули не импортируют `config`, `lifecycle`, `app` и драйверы (`kafka-go` только в
+`platform/broker`, `pgx` и `golang-migrate` только в `processing/internal/postgres`); `main`
+импортирует только фасады модулей и `platform`. `messaging` каждого модуля импортируется
+только из `module.go` этого модуля. Правила проверяет `internal/archtest`.
 
 Источник правды — JSON-модели `docs/diagrams/c4-context.json` и
 `docs/diagrams/c4-component-service.json`. `.svg` рендерится из модели навыком
