@@ -154,14 +154,15 @@ linters:
       rules:
         inner-layers:
           files:
-            - "**/internal/account/**"
+            - "**/internal/identity/internal/account/**"
+            - "**/internal/identity/internal/registration/**"
+            - "**/internal/market/internal/market/**"
+            - "**/internal/market/internal/candles/**"
+            - "**/internal/processing/internal/strategy/**"
+            - "**/internal/processing/internal/ledger/**"
+            - "**/internal/processing/internal/startup/**"
+            - "**/internal/processing/internal/recommendationresult/**"
             - "**/internal/app/**"
-            - "**/internal/candles/**"
-            - "**/internal/ledger/**"
-            - "**/internal/market/**"
-            - "**/internal/recommendationresult/**"
-            - "**/internal/registration/**"
-            - "**/internal/strategy/**"
             - "!$test"
           deny:
             - pkg: github.com/jackc/pgx
@@ -172,13 +173,17 @@ linters:
               desc: domain and use cases must not import the Kafka driver
             - pkg: github.com/omsu-informational-systems/alexey-shishin/internal/config
               desc: domain and use cases must not import config
-            - pkg: github.com/omsu-informational-systems/alexey-shishin/internal/httpserver
+            - pkg: github.com/omsu-informational-systems/alexey-shishin/internal/platform/broker
               desc: domain and use cases must not import adapters
-            - pkg: github.com/omsu-informational-systems/alexey-shishin/internal/postgres
+            - pkg: github.com/omsu-informational-systems/alexey-shishin/internal/platform/httpserver
               desc: domain and use cases must not import adapters
-            - pkg: github.com/omsu-informational-systems/alexey-shishin/internal/broker
+            - pkg: github.com/omsu-informational-systems/alexey-shishin/internal/processing/internal/postgres
               desc: domain and use cases must not import adapters
-            - pkg: github.com/omsu-informational-systems/alexey-shishin/internal/messaging
+            - pkg: github.com/omsu-informational-systems/alexey-shishin/internal/identity/internal/messaging
+              desc: domain and use cases must not import adapters
+            - pkg: github.com/omsu-informational-systems/alexey-shishin/internal/market/internal/messaging
+              desc: domain and use cases must not import adapters
+            - pkg: github.com/omsu-informational-systems/alexey-shishin/internal/processing/internal/messaging
               desc: domain and use cases must not import adapters
   exclusions:
     generated: lax
