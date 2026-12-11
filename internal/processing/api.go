@@ -1,7 +1,6 @@
 package processing
 
 import (
-	"log/slog"
 	"time"
 
 	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
@@ -36,10 +35,8 @@ type Config struct {
 }
 
 type Deps struct {
-	Logger    *slog.Logger
 	Opener    broker.ConsumerOpener
 	Publisher broker.EnvelopePublisher
 	Sequence  market.CandleStats
 	Clock     clock.Clock
-	Fatal     func(message string, err error)
 }

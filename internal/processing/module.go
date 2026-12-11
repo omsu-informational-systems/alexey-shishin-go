@@ -3,6 +3,7 @@ package processing
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/omsu-informational-systems/alexey-shishin/internal/identity"
@@ -28,6 +29,8 @@ const (
 type Module struct {
 	cfg      Config
 	deps     Deps
+	logger   *slog.Logger
+	fatal    func(message string, err error)
 	params   postgres.Params
 	db       *postgres.DB
 	retries  *startup.Retrier
@@ -37,22 +40,23 @@ type Module struct {
 	restorer *ledger.Restorer
 }
 
-func New(ctx context.Context, cfg Config, deps Deps) *Module {
+func New(ctx context.Context, cfg Config, logger *slog.Logger, fatal func(message string, err error)) *Module {
 	params := postgresParams(cfg.Postgres)
 
 	db, err := postgres.Open(ctx, params)
 	if err != nil {
-		deps.Fatal(postgresSetupError, err)
+		fatal(postgresSetupError, err)
 
 		return nil
 	}
 
 	return &Module{
 		cfg:     cfg,
-		deps:    deps,
+		logger:  logger,
+		fatal:   fatal,
 		params:  params,
 		db:      db,
-		retries: startup.NewRetrier(deps.Logger),
+		retries: startup.NewRetrier(logger),
 	}
 }
 
@@ -73,12 +77,13 @@ func stateCodecs() ledger.StateCodecRegistry {
 	}
 }
 
-func (m *Module) Assemble(account identity.Identity) bool {
+func (m *Module) Assemble(account identity.Identity, deps Deps) bool {
 	m.account = account
+	m.deps = deps
 
-	publisher, err := messaging.NewRecommendationPublisher(m.deps.Publisher, account)
+	publisher, err := messaging.NewRecommendationPublisher(deps.Publisher, account)
 	if err != nil {
-		m.deps.Fatal("recommendation publisher setup failed", err)
+		m.fatal("recommendation publisher setup failed", err)
 
 		return false
 	}
@@ -89,7 +94,7 @@ func (m *Module) Assemble(account identity.Identity) bool {
 	}
 
 	store := postgres.NewStore(m.db, stateCodecs())
-	seriesSync := ledger.NewSeriesSync(reversion, store, m.deps.Logger)
+	seriesSync := ledger.NewSeriesSync(reversion, store, m.logger)
 
 	m.recorder = m.newRecommendationHandler(publisher, reversion, ledger.NewJournal(store, reversion, seriesSync))
 	m.chain = m.newCandleChain(store, reversion, seriesSync)
@@ -97,7 +102,7 @@ func (m *Module) Assemble(account identity.Identity) bool {
 		Store:    store,
 		State:    reversion,
 		Sequence: m.deps.Sequence,
-		Logger:   m.deps.Logger,
+		Logger:   m.logger,
 	}
 
 	return true
@@ -109,12 +114,12 @@ func (m *Module) newRecommendationHandler(
 	journal *ledger.Journal,
 ) *strategy.Handler {
 	return &strategy.Handler{
-		Strategy:  strategy.NewContractGuard(reversion, m.deps.Logger),
+		Strategy:  strategy.NewContractGuard(reversion, m.logger),
 		Publisher: publisher,
 		Clock:     m.deps.Clock,
 		Identity:  m.account,
 		Topic:     m.cfg.RecommendationTopic,
-		Logger:    m.deps.Logger,
+		Logger:    m.logger,
 		Journal:   journal,
 	}
 }
@@ -128,11 +133,11 @@ func (m *Module) newCandleChain(
 		Next:    m.recorder,
 		MaxAge:  m.cfg.MaxCandleAge,
 		Clock:   m.deps.Clock,
-		Logger:  m.deps.Logger,
-		OnStale: ledger.NewStaleRecorder(store, reversion, seriesSync, m.deps.Logger),
+		Logger:  m.logger,
+		OnStale: ledger.NewStaleRecorder(store, reversion, seriesSync, m.logger),
 	}
 
-	return &ledger.RetryingHandler{Next: guard, Logger: m.deps.Logger}
+	return &ledger.RetryingHandler{Next: guard, Logger: m.logger}
 }
 
 func (m *Module) newReversion() (*vwap.Reversion, bool) {
@@ -146,14 +151,14 @@ func (m *Module) newReversion() (*vwap.Reversion, bool) {
 		AllowShort:     settings.AllowShort,
 	}
 
-	reversion, err := vwap.NewWithLogger(params, m.deps.Logger)
+	reversion, err := vwap.NewWithLogger(params, m.logger)
 	if err != nil {
-		m.deps.Fatal("vwap strategy params invalid", err)
+		m.fatal("vwap strategy params invalid", err)
 
 		return nil, false
 	}
 
-	m.deps.Logger.Info("vwap strategy configured",
+	m.logger.Info("vwap strategy configured",
 		"window", params.Window,
 		"minCandles", params.MinCandles,
 		"entryDeviation", params.EntryDeviation,
@@ -182,7 +187,7 @@ func (m *Module) Close() {
 }
 
 func (m *Module) Prepare(ctx context.Context) bool {
-	logger := m.deps.Logger
+	logger := m.logger
 
 	if !m.proceed(startup.AwaitDatabase(ctx, m.db, logger)) {
 		return false
@@ -205,7 +210,7 @@ func (m *Module) proceed(err error) bool {
 
 	var failure *startup.Failure
 	if errors.As(err, &failure) {
-		m.deps.Fatal(failure.Message, failure.Err)
+		m.fatal(failure.Message, failure.Err)
 	}
 
 	return false
@@ -230,7 +235,7 @@ func (m *Module) RunResults(ctx context.Context) {
 
 	source, err := messaging.NewRecommendationResultSource(reader)
 	if err != nil {
-		m.deps.Logger.Error("recommendation result source setup failed", "error", err.Error())
+		m.logger.Error("recommendation result source setup failed", "error", err.Error())
 
 		return
 	}
@@ -238,7 +243,7 @@ func (m *Module) RunResults(ctx context.Context) {
 	consumer := &recommendationresult.Consumer{
 		Source:   source,
 		Identity: m.account,
-		Logger:   m.deps.Logger,
+		Logger:   m.logger,
 		Clock:    m.deps.Clock,
 	}
 
@@ -247,6 +252,6 @@ func (m *Module) RunResults(ctx context.Context) {
 
 func (m *Module) logSetupFailure(ctx context.Context, message string, err error) {
 	if ctx.Err() == nil {
-		m.deps.Logger.Error(message, "error", err.Error())
+		m.logger.Error(message, "error", err.Error())
 	}
 }
