@@ -1,0 +1,84 @@
+package vwap_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"log/slog"
+	"strings"
+	"testing"
+
+	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/processing/strategy"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/processing/strategy/vwap"
+)
+
+func wideWindowSnapshot(t *testing.T) strategy.StateSnapshot {
+	t.Helper()
+
+	wide := vwap.NewTestReversionForTest(t, vwap.Params{Window: 5, MinCandles: 2, EntryDeviation: 0.05, ExitDeviation: 0.01, EntryLots: 1, AllowShort: true})
+	wide.Advance(vwap.BuildCandleForTest("run-1", "SBER", 1, vwap.MinuteForTest(0), "2026-12-01", "MAIN_SESSION", 100, 10, false))
+
+	snapshot, err := wide.Snapshot(vwap.StateKeyForTest())
+	if err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+
+	return snapshot
+}
+
+func jsonLines(t *testing.T, buf *bytes.Buffer) []map[string]any {
+	t.Helper()
+
+	var lines []map[string]any
+
+	for _, raw := range strings.Split(strings.TrimSpace(buf.String()), "\n") {
+		if raw == "" {
+			continue
+		}
+
+		var line map[string]any
+		if err := json.Unmarshal([]byte(raw), &line); err != nil {
+			t.Fatalf("log line is not JSON: %q: %v", raw, err)
+		}
+
+		lines = append(lines, line)
+	}
+
+	return lines
+}
+
+func TestNewWithLoggerWritesParamsWarningToGivenLogger(t *testing.T) {
+	t.Parallel()
+
+	var serviceLogs bytes.Buffer
+
+	reversion, err := vwap.NewWithLogger(vwap.ParamsForTest(), slog.New(slog.NewJSONHandler(&serviceLogs, nil)))
+	if err != nil {
+		t.Fatalf("NewWithLogger: %v", err)
+	}
+
+	if err := reversion.Restore(wideWindowSnapshot(t)); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+
+	lines := jsonLines(t, &serviceLogs)
+	if len(lines) != 1 {
+		t.Fatalf("expected exactly one line in the service log, got %d: %s", len(lines), serviceLogs.String())
+	}
+
+	if level := lines[0]["level"]; level != "WARN" {
+		t.Fatalf("expected level WARN, got %v", level)
+	}
+
+	if msg, _ := lines[0]["msg"].(string); !strings.HasPrefix(msg, "vwap params differ") {
+		t.Fatalf("expected msg to start with %q, got %q", "vwap params differ", msg)
+	}
+}
+
+func TestNewWithLoggerRejectsInvalidParams(t *testing.T) {
+	t.Parallel()
+
+	var serviceLogs bytes.Buffer
+	if _, err := vwap.NewWithLogger(vwap.Params{}, slog.New(slog.NewJSONHandler(&serviceLogs, nil))); err == nil {
+		t.Fatal("expected an error for invalid params")
+	}
+}

@@ -6,9 +6,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/account"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/clock"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/retry"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/identity/account"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/clock"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/retry"
 )
 
 const (

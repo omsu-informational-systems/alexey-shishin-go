@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/account"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/identity/account"
 )
 
 type Status string

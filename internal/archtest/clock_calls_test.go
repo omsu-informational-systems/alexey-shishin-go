@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/fixtures"
 )
 
 var forbiddenClockSelectors = map[string]map[string]bool{
@@ -93,53 +95,74 @@ func findDirectClockCalls(t *testing.T, pkgDir string, includeTests bool, exempt
 	return violations
 }
 
-func TestRegistrationAndHeartbeatUseInjectedClockOnly(t *testing.T) {
+func TestInjectedClockPackagesDoNotCallTimeOrDeadlineAPIs(t *testing.T) {
 	t.Parallel()
 
-	for _, pkgDir := range []string{
-		filepath.Join("..", "registration"),
-		filepath.Join("..", "heartbeat"),
-	} {
-		if violations := findDirectClockCalls(t, pkgDir, false, nil, nil); len(violations) > 0 {
-			t.Errorf("%s calls time/context deadline APIs directly instead of using clock.Clock: %v", pkgDir, violations)
+	root := fixtures.ModuleRoot(t)
+	checked := 0
+
+	for _, spec := range repositoryManifest {
+		if !spec.InjectedClock {
+			continue
+		}
+
+		checked++
+
+		violations := findDirectClockCalls(t, filepath.Join(root, filepath.FromSlash(spec.Path)), false, nil, nil)
+		if len(violations) > 0 {
+			t.Errorf("%s calls time/context deadline APIs directly instead of using clock.Clock: %v", spec.Path, violations)
 		}
 	}
-}
 
-func TestRecommendationResultUsesInjectedClockOnly(t *testing.T) {
-	t.Parallel()
-
-	pkgDir := filepath.Join("..", "recommendationresult")
-	if violations := findDirectClockCalls(t, pkgDir, false, nil, nil); len(violations) > 0 {
-		t.Errorf("%s calls time/context deadline APIs directly instead of using clock.Clock: %v", pkgDir, violations)
+	if checked == 0 {
+		t.Error("no package is governed by the injected clock rule")
 	}
 }
 
-var registrationTestHangGuardExemptions = map[string]bool{
+var hangGuardExemptions = map[string]bool{
 	"waitFor":      true,
 	"next":         true,
 	"awaitOutcome": true,
 }
 
-func TestRegistrationTestsUseInjectedClockExceptHangGuards(t *testing.T) {
+func TestInjectedClockTestsAvoidTimeAPIsExceptHangGuards(t *testing.T) {
 	t.Parallel()
 
-	pkgDir := filepath.Join("..", "registration")
+	root := fixtures.ModuleRoot(t)
 	safetyNet := map[string]bool{"context.WithTimeout": true}
+	checked := 0
 
-	violations := findDirectClockCalls(t, pkgDir, true, registrationTestHangGuardExemptions, safetyNet)
-	if len(violations) > 0 {
-		t.Errorf("%s test files call time/context deadline APIs directly outside the exempted hang-guard helpers: %v", pkgDir, violations)
+	for _, spec := range repositoryManifest {
+		if !spec.InjectedClockInTests {
+			continue
+		}
+
+		checked++
+
+		pkgDir := filepath.Join(root, filepath.FromSlash(spec.Path))
+
+		violations := findDirectClockCalls(t, pkgDir, true, hangGuardExemptions, safetyNet)
+		if len(violations) > 0 {
+			t.Errorf("%s test files call time/context deadline APIs directly outside the exempted hang-guard helpers: %v", spec.Path, violations)
+		}
+	}
+
+	if checked == 0 {
+		t.Error("no package is governed by the injected clock in tests rule")
 	}
 }
 
-func TestEventsProductionDoesNotCallTimeNow(t *testing.T) {
+func TestClockRuleDetectsDirectTimeNow(t *testing.T) {
 	t.Parallel()
 
-	pkgDir := filepath.Join("..", "events")
+	dir := t.TempDir()
+	source := "package sample\n\nimport \"time\"\n\nfunc stamp() time.Time { return time.Now() }\n"
 
-	violations := findDirectClockCalls(t, pkgDir, false, nil, nil)
-	if len(violations) > 0 {
-		t.Errorf("%s calls time.Now directly instead of going through an injected Clock: %v", pkgDir, violations)
+	if err := os.WriteFile(filepath.Join(dir, "sample.go"), []byte(source), 0o600); err != nil {
+		t.Fatalf("write sample: %v", err)
+	}
+
+	if violations := findDirectClockCalls(t, dir, false, nil, nil); len(violations) != 1 {
+		t.Errorf("want exactly one violation for time.Now, got %v", violations)
 	}
 }

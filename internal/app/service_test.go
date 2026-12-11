@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/omsu-informational-systems/alexey-shishin/internal/app"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/registration"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/identity/registration"
 )
 
 type fakeRegistrar struct {
