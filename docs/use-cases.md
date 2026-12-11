@@ -453,7 +453,7 @@ state restored» с `series=7`; окна продолжились (по GAZP `wi
 затем 17); неопубликованных рекомендаций, дублей `source_event_id` и сирот в БД 0. В тот
 день все решения были `HOLD`, поэтому восстановление открытой позиции и повторная
 доставка живьём не наблюдались; их подтверждают интеграционные тесты на PostgreSQL
-(`internal/ledger/restart_integration_test.go`).
+(`internal/processing/internal/ledger/restart_integration_test.go`).
 
 ## UC-7. Чтение результатов рекомендаций
 
