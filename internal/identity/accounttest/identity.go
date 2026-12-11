@@ -1,6 +1,6 @@
 package accounttest
 
-import "github.com/omsu-informational-systems/alexey-shishin/internal/modules/identity/account"
+import "github.com/omsu-informational-systems/alexey-shishin/internal/identity/internal/account"
 
 func Identity() account.Identity {
 	return IdentityWith(account.IdentitySpec{})

@@ -9,19 +9,22 @@ import (
 	"testing"
 	"time"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/events/heartbeatevents"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/identity/internal/heartbeatevents"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/fixtures"
 )
 
 var updateWireGolden = flag.Bool("update-wire-golden", false, "regenerate wire golden files from the current code output")
 
-func wireGoldenPath(relPath string) string {
-	return filepath.Join("..", "testdata", relPath)
+func wireGoldenPath(tb testing.TB, relPath string) string {
+	tb.Helper()
+
+	return filepath.Join(fixtures.WireTestdata(tb), relPath)
 }
 
 func checkWireGolden(t *testing.T, relPath string, got []byte) {
 	t.Helper()
 
-	path := wireGoldenPath(relPath)
+	path := wireGoldenPath(t, relPath)
 	if *updateWireGolden {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatalf("mkdir golden dir for %s: %v", path, err)

@@ -7,14 +7,15 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/events"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/events"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/fixtures"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/events/recommendationevents"
 )
 
 func readResultGolden(t *testing.T) events.Envelope {
 	t.Helper()
 
-	raw, err := os.ReadFile(filepath.Join("..", "testdata", "recommendation-result.json"))
+	raw, err := os.ReadFile(filepath.Join(fixtures.WireTestdata(t), "recommendation-result.json"))
 	if err != nil {
 		t.Fatalf("read golden: %v", err)
 	}

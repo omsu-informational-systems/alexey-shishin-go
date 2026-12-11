@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/identity/account"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/identity/account/accounttest"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/market/market"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/market/market/markettest"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/identity"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/identity/accounttest"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market/markettest"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/processing/ledger"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/processing/strategy"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/processing/strategy/vwap"
@@ -108,7 +108,7 @@ type recommendationPipeline struct {
 	staleSeen int
 }
 
-func newRecommendationPipeline(t *testing.T, publisherIdentity account.Identity) *recommendationPipeline {
+func newRecommendationPipeline(t *testing.T, publisherIdentity identity.Identity) *recommendationPipeline {
 	t.Helper()
 
 	reversion, err := vwap.New(vwap.Params{
@@ -123,13 +123,13 @@ func newRecommendationPipeline(t *testing.T, publisherIdentity account.Identity)
 	store := newMemoryJournalStore()
 	counting := &advanceCountingStrategy{inner: reversion}
 	producer := &fakeRawProducer{}
-	identity := pipelineIdentity()
+	registered := pipelineIdentity()
 
 	handler := &strategy.Handler{
 		Strategy:  counting,
 		Publisher: &messaging.RecommendationPublisher{Producer: producer, Identity: publisherIdentity},
 		Clock:     strategy.ClockFunc(func() time.Time { return pipelineNow }),
-		Identity:  identity,
+		Identity:  registered,
 		Topic:     pipelineTopic,
 		Logger:    logger,
 		Journal:   ledger.NewJournal(store, reversion, ledger.NewSeriesSync(reversion, store, logger)),
@@ -163,12 +163,12 @@ func (c staleCounter) HandleCandle(context.Context, market.CandleClosed) error {
 	return nil
 }
 
-func pipelineIdentity() account.Identity {
-	return accounttest.IdentityWith(account.IdentitySpec{SecretKey: pipelineSecretKey})
+func pipelineIdentity() identity.Identity {
+	return accounttest.IdentityWith(identity.IdentitySpec{SecretKey: pipelineSecretKey})
 }
 
-func misconfiguredIdentity() account.Identity {
-	return accounttest.IdentityWith(account.IdentitySpec{SecretKey: pipelineSecretKey, ServiceName: "other-service"})
+func misconfiguredIdentity() identity.Identity {
+	return accounttest.IdentityWith(identity.IdentitySpec{SecretKey: pipelineSecretKey, ServiceName: "other-service"})
 }
 
 func freshCandle(age time.Duration) market.CandleClosed {

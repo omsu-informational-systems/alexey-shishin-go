@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/identity/account"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/identity"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/processing/strategy"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/events"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/events"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/events/recommendationevents"
 )
 
@@ -16,18 +16,18 @@ type rawRecommendationProducer interface {
 
 type RecommendationPublisher struct {
 	Producer rawRecommendationProducer
-	Identity account.Identity
+	Identity identity.Identity
 }
 
 func NewRecommendationPublisher(
 	producer rawRecommendationProducer,
-	identity account.Identity,
+	registered identity.Identity,
 ) (*RecommendationPublisher, error) {
 	if producer == nil {
 		return nil, errors.New("messaging: recommendation publisher requires a producer")
 	}
 
-	return &RecommendationPublisher{Producer: producer, Identity: identity}, nil
+	return &RecommendationPublisher{Producer: producer, Identity: registered}, nil
 }
 
 func (p *RecommendationPublisher) Publish(

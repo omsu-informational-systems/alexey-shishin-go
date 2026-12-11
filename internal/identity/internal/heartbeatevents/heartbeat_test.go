@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/events/heartbeatevents"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/identity/internal/heartbeatevents"
 )
 
 func TestHeartbeatPayloadRoundTrip(t *testing.T) {

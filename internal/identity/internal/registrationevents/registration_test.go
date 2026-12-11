@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/events/registrationevents"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/identity/internal/registrationevents"
 )
 
 func TestRegistrationRequestPayloadRoundTrip(t *testing.T) {

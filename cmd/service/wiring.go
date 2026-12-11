@@ -9,22 +9,17 @@ import (
 	"syscall"
 	"time"
 
-	kafka "github.com/segmentio/kafka-go"
-
 	"github.com/omsu-informational-systems/alexey-shishin/internal/app"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/config"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/heartbeat"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/identity/account"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/identity/registration"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/market/candles"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/identity"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/processing/ledger"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/processing/strategy"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/broker"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/clock"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/health"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/httpserver"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/ids"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/broker"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/events"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/httpserver"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/messaging"
 )
 
@@ -37,126 +32,33 @@ type wiredService struct {
 	ctx             context.Context
 	stop            context.CancelFunc
 	serviceDone     chan struct{}
-	readers         *closerSet
+	readers         clientReaders
 	producer        *broker.KafkaProducer
 	persistence     *storage
 	shutdownTimeout time.Duration
 }
 
-type registrarWiring struct {
-	cfg                        config.Config
-	logger                     *slog.Logger
-	dialer                     *kafka.Dialer
-	producer                   *broker.KafkaProducer
-	envelopeFactory            events.EnvelopeFactory
-	identity                   account.Identity
-	idSource                   ids.SystemSource
-	registrationHealth         *registration.HealthChecker
-	registrationReaderLiveness *broker.LivenessChecker
-	readers                    *closerSet
+type candleRunner struct {
+	module  *market.Module
+	handler market.CandleHandler
 }
 
-func (w *registrarWiring) register(ctx context.Context) (registration.Result, error) {
-	registrationReader, err := broker.NewKafkaConsumer(ctx, broker.ConsumerParams{
-		Brokers:     w.cfg.KafkaBootstrapServers,
-		Topic:       w.cfg.TopicRegistrationResult,
-		GroupID:     broker.GroupID(w.cfg.KafkaGroupID, "registration"),
-		Dialer:      w.dialer,
-		Logger:      w.logger,
-		Liveness:    w.registrationReaderLiveness,
-		StartOffset: broker.FirstOffset,
-	})
-	if err != nil {
-		if ctx.Err() == nil {
-			fatal(w.logger, "registration result reader setup failed", err)
-		}
-
-		return registration.Result{}, err
-	}
-
-	if !w.readers.Add(registrationReader) {
-		return registration.Result{}, context.Canceled
-	}
-	defer func() { _ = registrationReader.Close() }()
-
-	return w.runFlow(ctx, registrationReader)
+func (r candleRunner) run(ctx context.Context) {
+	r.module.Run(ctx, r.handler)
 }
 
-func (w *registrarWiring) runFlow(
-	ctx context.Context,
-	registrationReader *broker.KafkaConsumer,
-) (registration.Result, error) {
-	registrationPublisher, err := messaging.NewRegistrationPublisher(w.producer, w.envelopeFactory)
-	if err != nil {
-		fatal(w.logger, "registration publisher setup failed", err)
-	}
-
-	registrationSource, err := messaging.NewRegistrationSource(registrationReader, w.logger)
-	if err != nil {
-		fatal(w.logger, "registration source setup failed", err)
-	}
-
-	flow := &registration.Flow{
-		Producer:     registrationPublisher,
-		Consumer:     registrationSource,
-		Identity:     w.identity,
-		RequestTopic: w.cfg.TopicRegistrationRequest,
-		ResultTopic:  w.cfg.TopicRegistrationResult,
-		Health:       w.registrationHealth,
-		Logger:       w.logger,
-		Clock:        clock.System(),
-		IDs:          w.idSource,
-	}
-
-	return flow.Run(ctx)
+type clientReaders struct {
+	client *broker.Client
 }
 
-type candleWiring struct {
-	cfg                  config.Config
-	logger               *slog.Logger
-	dialer               *kafka.Dialer
-	candleReaderLiveness *broker.LivenessChecker
-	readers              *closerSet
-	stats                *candles.Stats
-	retryingHandler      *ledger.RetryingHandler
-}
-
-func (w *candleWiring) run(ctx context.Context) {
-	candleReader, err := broker.NewKafkaConsumer(ctx, broker.ConsumerParams{
-		Brokers:     w.cfg.KafkaBootstrapServers,
-		Topic:       w.cfg.CandleTopic,
-		GroupID:     broker.GroupID(w.cfg.KafkaGroupID, "candles"),
-		Dialer:      w.dialer,
-		Logger:      w.logger,
-		Liveness:    w.candleReaderLiveness,
-		StartOffset: broker.FirstOffset,
-	})
-	if err != nil {
-		if ctx.Err() == nil {
-			fatal(w.logger, "candle reader setup failed", err)
-		}
-
-		return
-	}
-
-	if !w.readers.Add(candleReader) {
-		return
-	}
-
-	candleSource, err := messaging.NewCandleSource(candleReader, w.logger)
-	if err != nil {
-		fatal(w.logger, "candle source setup failed", err)
-	}
-
-	candles.New(candleSource, w.logger, w.stats, w.retryingHandler, candles.LogHandler{Logger: w.logger}).Run(ctx)
+func (r clientReaders) CloseAll() {
+	r.client.CloseConsumers()
 }
 
 type brokerWiring struct {
-	dialer                     *kafka.Dialer
-	producer                   *broker.KafkaProducer
-	producerLiveness           *broker.LivenessChecker
-	registrationReaderLiveness *broker.LivenessChecker
-	candleReaderLiveness       *broker.LivenessChecker
+	client           *broker.Client
+	producer         *broker.KafkaProducer
+	producerLiveness *broker.LivenessChecker
 }
 
 func setupBroker(cfg config.Config, logger *slog.Logger) brokerWiring {
@@ -186,17 +88,23 @@ func setupBroker(cfg config.Config, logger *slog.Logger) brokerWiring {
 		BatchTimeout: producerBatchTimeout,
 	})
 
+	client := broker.NewClient(broker.ClientParams{
+		Brokers:  cfg.KafkaBootstrapServers,
+		GroupID:  cfg.KafkaGroupID,
+		Dialer:   dialer,
+		Producer: producer,
+		Logger:   logger,
+	})
+
 	return brokerWiring{
-		dialer:                     dialer,
-		producer:                   producer,
-		producerLiveness:           producerLiveness,
-		registrationReaderLiveness: broker.NewLivenessChecker("registration-reader"),
-		candleReaderLiveness:       broker.NewLivenessChecker("candle-reader"),
+		client:           client,
+		producer:         producer,
+		producerLiveness: producerLiveness,
 	}
 }
 
 type strategyWiring struct {
-	stats                 *candles.Stats
+	stats                 market.CandleStats
 	recommendationHandler *strategy.Handler
 	retryingHandler       *ledger.RetryingHandler
 	restorer              *ledger.Restorer
@@ -206,17 +114,17 @@ func buildStrategyStack(
 	cfg config.Config,
 	logger *slog.Logger,
 	persistence *storage,
-	identity account.Identity,
+	registered identity.Identity,
+	stats market.CandleStats,
 	recommendationPublisher strategy.RecommendationPublisher,
 ) strategyWiring {
-	stats := candles.NewStats()
 	vwapReversion := newVWAPReversion(cfg.VWAP, logger)
 	seriesSync := ledger.NewSeriesSync(vwapReversion, persistence.store, logger)
 	recommendationHandler := &strategy.Handler{
 		Strategy:  strategy.NewContractGuard(vwapReversion, logger),
 		Publisher: recommendationPublisher,
 		Clock:     strategy.ClockFunc(time.Now),
-		Identity:  identity,
+		Identity:  registered,
 		Topic:     cfg.TopicRecommendationCreated,
 		Logger:    logger,
 		Journal:   ledger.NewJournal(persistence.store, vwapReversion, seriesSync),
@@ -264,8 +172,8 @@ func startHTTPServer(
 	return httpServerHandle{server: srv, serveErr: errCh}
 }
 
-func setupIdentity(cfg config.Config, logger *slog.Logger) account.Identity {
-	identity, err := account.NewIdentity(account.IdentitySpec{
+func setupIdentity(cfg config.Config, logger *slog.Logger) identity.Identity {
+	registered, err := identity.NewIdentity(identity.IdentitySpec{
 		SecretKey:    cfg.AccountSecretKey,
 		AccountID:    cfg.AccountID,
 		AccountName:  cfg.AccountName,
@@ -279,7 +187,7 @@ func setupIdentity(cfg config.Config, logger *slog.Logger) account.Identity {
 		fatal(logger, "account identity setup failed", err)
 	}
 
-	return identity
+	return registered
 }
 
 func setupStrategyDeps(
@@ -287,20 +195,20 @@ func setupStrategyDeps(
 	logger *slog.Logger,
 	persistence *storage,
 	brokerDeps brokerWiring,
-	identity account.Identity,
+	registered identity.Identity,
+	stats market.CandleStats,
 ) strategyWiring {
-	recommendationPublisher, err := messaging.NewRecommendationPublisher(brokerDeps.producer, identity)
+	recommendationPublisher, err := messaging.NewRecommendationPublisher(brokerDeps.producer, registered)
 	if err != nil {
 		fatal(logger, "recommendation publisher setup failed", err)
 	}
 
-	return buildStrategyStack(cfg, logger, persistence, identity, recommendationPublisher)
+	return buildStrategyStack(cfg, logger, persistence, registered, stats, recommendationPublisher)
 }
 
 type readerDeps struct {
-	registrar *registrarWiring
-	candle    *candleWiring
-	result    *resultWiring
+	candle candleRunner
+	result *resultWiring
 }
 
 type serviceAssembly struct {
@@ -311,70 +219,34 @@ type serviceAssembly struct {
 func buildReaderDeps(
 	cfg config.Config,
 	logger *slog.Logger,
-	idSource ids.SystemSource,
-	envelopeFactory events.EnvelopeFactory,
-	identity account.Identity,
-	registrationHealth *registration.HealthChecker,
+	registered identity.Identity,
 	brokerDeps brokerWiring,
+	marketModule *market.Module,
 	strategyDeps strategyWiring,
-	readers *closerSet,
 ) readerDeps {
-	registrarDeps := &registrarWiring{
-		cfg:                        cfg,
-		logger:                     logger,
-		dialer:                     brokerDeps.dialer,
-		producer:                   brokerDeps.producer,
-		envelopeFactory:            envelopeFactory,
-		identity:                   identity,
-		idSource:                   idSource,
-		registrationHealth:         registrationHealth,
-		registrationReaderLiveness: brokerDeps.registrationReaderLiveness,
-		readers:                    readers,
-	}
+	candleDeps := candleRunner{module: marketModule, handler: strategyDeps.retryingHandler}
 
-	candleDeps := &candleWiring{
-		cfg:                  cfg,
-		logger:               logger,
-		dialer:               brokerDeps.dialer,
-		candleReaderLiveness: brokerDeps.candleReaderLiveness,
-		readers:              readers,
-		stats:                strategyDeps.stats,
-		retryingHandler:      strategyDeps.retryingHandler,
-	}
+	resultDeps := newResultWiring(cfg, logger, brokerDeps.client, registered)
 
-	resultDeps := newResultWiring(cfg, logger, brokerDeps.dialer, identity, readers)
-
-	return readerDeps{registrar: registrarDeps, candle: candleDeps, result: resultDeps}
+	return readerDeps{candle: candleDeps, result: resultDeps}
 }
 
 func buildHeartbeatService(
-	cfg config.Config,
 	logger *slog.Logger,
-	idSource ids.SystemSource,
-	envelopeFactory events.EnvelopeFactory,
-	identity account.Identity,
-	brokerDeps brokerWiring,
+	identityModule *identity.Module,
 	strategyDeps strategyWiring,
 	deps readerDeps,
 ) *app.Service {
+	counters := identity.HeartbeatCounters{
+		Candles:         strategyDeps.stats,
+		Recommendations: strategyDeps.recommendationHandler,
+	}
+
 	return &app.Service{
 		Logger:    logger,
-		Registrar: app.RegistrarFunc(deps.registrar.register),
+		Registrar: app.RegistrarFunc(identityModule.Register),
 		OnRegistered: []app.Runner{
-			&heartbeat.Heartbeat{
-				Producer:        brokerDeps.producer,
-				Topic:           cfg.TopicHeartbeat,
-				Identity:        identity,
-				InstanceID:      idSource.NewID(),
-				StartedAt:       time.Now().UTC(),
-				Candles:         strategyDeps.stats,
-				Recommendations: strategyDeps.recommendationHandler,
-				Metadata:        map[string]string{"appVersion": cfg.ServiceVersion},
-				Logger:          logger,
-				Clock:           clock.System(),
-				Envelopes:       envelopeFactory,
-				IDs:             idSource,
-			},
+			identityModule.Heartbeat(counters),
 			app.RunnerFunc(deps.candle.run),
 			app.RunnerFunc(deps.result.run),
 		},
@@ -384,21 +256,15 @@ func buildHeartbeatService(
 func assembleService(
 	cfg config.Config,
 	logger *slog.Logger,
-	idSource ids.SystemSource,
-	envelopeFactory events.EnvelopeFactory,
-	identity account.Identity,
-	registrationHealth *registration.HealthChecker,
+	registered identity.Identity,
+	identityModule *identity.Module,
 	brokerDeps brokerWiring,
+	marketModule *market.Module,
 	strategyDeps strategyWiring,
-	readers *closerSet,
 ) serviceAssembly {
-	deps := buildReaderDeps(
-		cfg, logger, idSource, envelopeFactory, identity, registrationHealth, brokerDeps, strategyDeps, readers,
-	)
+	deps := buildReaderDeps(cfg, logger, registered, brokerDeps, marketModule, strategyDeps)
 
-	service := buildHeartbeatService(
-		cfg, logger, idSource, envelopeFactory, identity, brokerDeps, strategyDeps, deps,
-	)
+	service := buildHeartbeatService(logger, identityModule, strategyDeps, deps)
 
 	return serviceAssembly{readerDeps: deps, service: service}
 }
@@ -426,15 +292,15 @@ func runServiceAsync(
 }
 
 type coreWiring struct {
-	cfg                config.Config
-	ctx                context.Context
-	stop               context.CancelFunc
-	idSource           ids.SystemSource
-	envelopeFactory    events.EnvelopeFactory
-	registrationHealth *registration.HealthChecker
-	persistence        *storage
-	brokerDeps         brokerWiring
-	httpServer         httpServerHandle
+	cfg         config.Config
+	ctx         context.Context
+	stop        context.CancelFunc
+	registered  identity.Identity
+	persistence *storage
+	brokerDeps  brokerWiring
+	identity    *identity.Module
+	market      *market.Module
+	httpServer  httpServerHandle
 }
 
 func setupCore(logger *slog.Logger) coreWiring {
@@ -443,47 +309,91 @@ func setupCore(logger *slog.Logger) coreWiring {
 		fatal(logger, "config load failed", err)
 	}
 
-	registrationHealth := registration.NewHealthChecker()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-
-	idSource := ids.SystemSource{}
-	envelopeFactory := events.EnvelopeFactory{Clock: clock.System(), IDs: idSource}
 
 	persistence := openStorage(ctx, cfg.Postgres, logger)
 	brokerDeps := setupBroker(cfg, logger)
+	registered := setupIdentity(cfg, logger)
+	modules := setupModules(cfg, logger, brokerDeps, registered)
 
-	registry := health.NewRegistry(
-		registrationHealth,
-		brokerDeps.producerLiveness,
-		brokerDeps.registrationReaderLiveness,
-		brokerDeps.candleReaderLiveness,
-		persistence.healthChecker(),
-	)
+	registry := health.NewRegistry(healthCheckers(modules.identity, brokerDeps, modules.market, persistence)...)
 	httpServer := startHTTPServer(cfg, logger, registry)
 
 	return coreWiring{
-		cfg:                cfg,
-		ctx:                ctx,
-		stop:               stop,
-		idSource:           idSource,
-		envelopeFactory:    envelopeFactory,
-		registrationHealth: registrationHealth,
-		persistence:        persistence,
-		brokerDeps:         brokerDeps,
-		httpServer:         httpServer,
+		cfg:         cfg,
+		ctx:         ctx,
+		stop:        stop,
+		registered:  registered,
+		persistence: persistence,
+		brokerDeps:  brokerDeps,
+		identity:    modules.identity,
+		market:      modules.market,
+		httpServer:  httpServer,
 	}
+}
+
+type moduleSet struct {
+	identity *identity.Module
+	market   *market.Module
+}
+
+func setupModules(
+	cfg config.Config,
+	logger *slog.Logger,
+	brokerDeps brokerWiring,
+	registered identity.Identity,
+) moduleSet {
+	fatalFunc := func(message string, err error) { fatal(logger, message, err) }
+
+	identityModule := identity.New(identity.Config{
+		RegistrationRequestTopic: cfg.TopicRegistrationRequest,
+		RegistrationResultTopic:  cfg.TopicRegistrationResult,
+		HeartbeatTopic:           cfg.TopicHeartbeat,
+		AppVersion:               cfg.ServiceVersion,
+	}, identity.Deps{
+		Logger:    logger,
+		Opener:    brokerDeps.client,
+		Publisher: brokerDeps.client.Producer(),
+		Identity:  registered,
+		Clock:     clock.System(),
+		IDs:       ids.SystemSource{},
+		Fatal:     fatalFunc,
+	})
+
+	marketModule := market.New(market.Config{CandleTopic: cfg.CandleTopic}, market.Deps{
+		Logger: logger,
+		Opener: brokerDeps.client,
+		Fatal:  fatalFunc,
+	})
+
+	return moduleSet{identity: identityModule, market: marketModule}
+}
+
+func healthCheckers(
+	identityModule *identity.Module,
+	brokerDeps brokerWiring,
+	marketModule *market.Module,
+	persistence *storage,
+) []health.Checker {
+	identityCheckers := identityModule.HealthCheckers()
+
+	checkers := []health.Checker{identityCheckers[0], brokerDeps.producerLiveness}
+	checkers = append(checkers, identityCheckers[1:]...)
+	checkers = append(checkers, marketModule.HealthCheckers()...)
+
+	return append(checkers, persistence.healthChecker())
 }
 
 func wire(logger *slog.Logger) *wiredService {
 	core := setupCore(logger)
 
-	identity := setupIdentity(core.cfg, logger)
-	strategyDeps := setupStrategyDeps(core.cfg, logger, core.persistence, core.brokerDeps, identity)
-	readers := &closerSet{logger: logger}
+	strategyDeps := setupStrategyDeps(
+		core.cfg, logger, core.persistence, core.brokerDeps, core.registered, core.market.Stats(),
+	)
+	readers := clientReaders{client: core.brokerDeps.client}
 
 	assembly := assembleService(
-		core.cfg, logger, core.idSource, core.envelopeFactory, identity,
-		core.registrationHealth, core.brokerDeps, strategyDeps, readers,
+		core.cfg, logger, core.registered, core.identity, core.brokerDeps, core.market, strategyDeps,
 	)
 	serviceDone := runServiceAsync(core.ctx, logger, core.persistence, strategyDeps, assembly.service)
 

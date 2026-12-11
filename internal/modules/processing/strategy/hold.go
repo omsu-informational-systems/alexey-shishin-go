@@ -1,6 +1,6 @@
 package strategy
 
-import "github.com/omsu-informational-systems/alexey-shishin/internal/modules/market/market"
+import "github.com/omsu-informational-systems/alexey-shishin/internal/market"
 
 type HoldStrategy struct{}
 

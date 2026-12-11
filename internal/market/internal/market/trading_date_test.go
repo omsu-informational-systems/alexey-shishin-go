@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/market/market"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market/internal/market"
 )
 
 func TestTradingDateUsesReportedValueWhenParsable(t *testing.T) {

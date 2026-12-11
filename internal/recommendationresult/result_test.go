@@ -3,8 +3,8 @@ package recommendationresult_test
 import (
 	"testing"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/identity/account"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/identity/account/accounttest"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/identity"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/identity/accounttest"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/recommendationresult"
 )
 
@@ -129,7 +129,7 @@ func TestResultAcceptedOnlyForAcceptedStatus(t *testing.T) {
 func TestResultIsForRequiresBothAccountAndStrategy(t *testing.T) {
 	t.Parallel()
 
-	identity := accounttest.Identity()
+	registered := accounttest.Identity()
 
 	cases := []struct {
 		name      string
@@ -137,9 +137,9 @@ func TestResultIsForRequiresBothAccountAndStrategy(t *testing.T) {
 		strategy  string
 		want      bool
 	}{
-		{"own account and strategy", identity.AccountID(), identity.StrategyID(), true},
-		{"foreign account", "other-account", identity.StrategyID(), false},
-		{"foreign strategy", identity.AccountID(), "other-strategy", false},
+		{"own account and strategy", registered.AccountID(), registered.StrategyID(), true},
+		{"foreign account", "other-account", registered.StrategyID(), false},
+		{"foreign strategy", registered.AccountID(), "other-strategy", false},
 		{"foreign both", "other-account", "other-strategy", false},
 	}
 
@@ -151,7 +151,7 @@ func TestResultIsForRequiresBothAccountAndStrategy(t *testing.T) {
 			spec.AccountID = tc.accountID
 			spec.StrategyID = tc.strategy
 
-			if got := mustResult(t, spec).IsFor(identity); got != tc.want {
+			if got := mustResult(t, spec).IsFor(registered); got != tc.want {
 				t.Fatalf("expected IsFor=%v, got %v", tc.want, got)
 			}
 		})
@@ -161,9 +161,9 @@ func TestResultIsForRequiresBothAccountAndStrategy(t *testing.T) {
 func TestResultIsForIgnoresGroupAndService(t *testing.T) {
 	t.Parallel()
 
-	identity := accounttest.IdentityWith(account.IdentitySpec{GroupID: "group-x", ServiceName: "service-x"})
+	registered := accounttest.IdentityWith(identity.IdentitySpec{GroupID: "group-x", ServiceName: "service-x"})
 
-	if !mustResult(t, validSpec()).IsFor(identity) {
+	if !mustResult(t, validSpec()).IsFor(registered) {
 		t.Fatal("group and service name must not take part in matching")
 	}
 }

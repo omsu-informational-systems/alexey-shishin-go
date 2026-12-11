@@ -8,15 +8,15 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/identity/account"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/market/market"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/identity"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
 )
 
 type Handler struct {
 	Strategy  Strategy
 	Publisher RecommendationPublisher
 	Clock     Clock
-	Identity  account.Identity
+	Identity  identity.Identity
 	Topic     string
 	Logger    *slog.Logger
 	Journal   processingJournal

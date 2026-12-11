@@ -48,7 +48,7 @@ type ConsumerParams struct {
 	GroupID        string
 	Dialer         *kafka.Dialer
 	Logger         *slog.Logger
-	Liveness       livenessRecorder
+	Liveness       LivenessRecorder
 	MaxAttempts    int
 	BackoffMin     time.Duration
 	BackoffMax     time.Duration
@@ -76,7 +76,7 @@ type KafkaConsumer struct {
 	backoffMin  time.Duration
 	backoffMax  time.Duration
 	logger      *slog.Logger
-	liveness    livenessRecorder
+	liveness    LivenessRecorder
 	ready       atomic.Bool
 	closeOnce   sync.Once
 	closeErr    error
@@ -102,7 +102,7 @@ func NewKafkaConsumer(ctx context.Context, params ConsumerParams) (*KafkaConsume
 	), nil
 }
 
-func errorLogger(logger *slog.Logger, liveness livenessRecorder, role, topic string) kafka.LoggerFunc {
+func errorLogger(logger *slog.Logger, liveness LivenessRecorder, role, topic string) kafka.LoggerFunc {
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -150,7 +150,7 @@ func awaitTopic(ctx context.Context, params ConsumerParams, verify func(context.
 }
 
 func newConsumer(
-	reader messageReader, topic, groupID string, logger *slog.Logger, liveness livenessRecorder,
+	reader messageReader, topic, groupID string, logger *slog.Logger, liveness LivenessRecorder,
 	maxAttempts int, backoffMin, backoffMax time.Duration,
 ) *KafkaConsumer {
 	if maxAttempts <= 0 {

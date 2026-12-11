@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/market/market"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/processing/ledger"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/processing/ledger/storecontract"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/processing/postgres/postgrestest"

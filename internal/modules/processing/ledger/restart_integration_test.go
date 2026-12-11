@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/identity/account"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/identity/account/accounttest"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/market/candles"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/market/market"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/identity"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/identity/accounttest"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market/markettest"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/processing/ledger"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/processing/postgres/postgrestest"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/processing/strategy"
@@ -142,7 +142,7 @@ func (c *observeCounter) Observe(candle market.Candle) {
 type stack struct {
 	guard     *strategy.FreshnessGuard
 	handler   *strategy.Handler
-	stats     *candles.Stats
+	stats     market.CandleStats
 	reversion *vwap.Reversion
 	decides   *decideCounter
 	observes  *observeCounter
@@ -190,7 +190,7 @@ func startStack(t *testing.T, database *postgrestest.Database, publisher *integr
 	logs := &bytes.Buffer{}
 	logger := slog.New(slog.NewJSONHandler(logs, nil))
 	s := &stack{
-		stats:     candles.NewStats(),
+		stats:     markettest.NewStats(),
 		reversion: reversion,
 		decides:   &decideCounter{Strategy: reversion},
 		observes:  &observeCounter{Reversion: reversion},
@@ -203,7 +203,7 @@ func startStack(t *testing.T, database *postgrestest.Database, publisher *integr
 		Strategy:  strategy.NewContractGuard(s.decides, logger),
 		Publisher: publisher,
 		Clock:     strategy.ClockFunc(func() time.Time { return s.now }),
-		Identity:  accounttest.IdentityWith(account.IdentitySpec{SecretKey: integrationSecretKey, AccountID: "acc-1", GroupID: "group-1", StrategyID: "strat-1", ServiceName: "vwap-reversion"}),
+		Identity:  accounttest.IdentityWith(identity.IdentitySpec{SecretKey: integrationSecretKey, AccountID: "acc-1", GroupID: "group-1", StrategyID: "strat-1", ServiceName: "vwap-reversion"}),
 		Topic:     recommendationTopic,
 		Logger:    logger,
 		Journal:   ledger.NewJournal(database.Store, reversion, seriesSync),

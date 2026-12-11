@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/market/candles"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/market/market"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/market/market/markettest"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market/internal/candles"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market/internal/market"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market/markettest"
 )
 
 type callLog struct {

@@ -10,7 +10,7 @@ import (
 
 	kafka "github.com/segmentio/kafka-go"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/broker"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/broker"
 )
 
 func TestErrorLoggerLogsWarnAndRecordsLivenessError(t *testing.T) {

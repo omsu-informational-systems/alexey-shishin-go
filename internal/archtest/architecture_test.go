@@ -11,6 +11,10 @@ type namedRule struct {
 }
 
 func architectureRules() []namedRule {
+	return append(append(baseRules(), guardRules()...), facadeRules()...)
+}
+
+func baseRules() []namedRule {
 	return []namedRule{
 		{"classification", architecture.classificationViolations},
 		{"module graph", architecture.moduleGraphViolations},

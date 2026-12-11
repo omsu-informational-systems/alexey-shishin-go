@@ -3,25 +3,74 @@ package messaging_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/broker"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/events"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/events/eventstest"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/fixtures"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/recommendationresult"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/broker"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/events/eventstest"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/events/recommendationevents"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/messaging"
 )
 
 const resultTopic = "strategy.recommendation.result"
 
+type fakeRawResultReader struct {
+	mu        sync.Mutex
+	queue     []broker.Message
+	fetchErr  error
+	commits   []broker.Message
+	commitErr error
+}
+
+func (c *fakeRawResultReader) Fetch(_ context.Context) (broker.Message, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if c.fetchErr != nil {
+		return broker.Message{}, c.fetchErr
+	}
+
+	if len(c.queue) == 0 {
+		return broker.Message{}, errors.New("no more fake messages queued")
+	}
+
+	msg := c.queue[0]
+	c.queue = c.queue[1:]
+
+	return msg, nil
+}
+
+func (c *fakeRawResultReader) Commit(_ context.Context, msg broker.Message) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.commits = append(c.commits, msg)
+
+	return c.commitErr
+}
+
+func resultEnvelopeMessage(t *testing.T, env *events.Envelope) broker.Message {
+	t.Helper()
+
+	raw, err := json.Marshal(env)
+	if err != nil {
+		t.Fatalf("marshal fixture: %v", err)
+	}
+
+	return broker.Message{Topic: resultTopic, Value: raw}
+}
+
 func resultGoldenMessage(t *testing.T) broker.Message {
 	t.Helper()
 
-	raw, err := os.ReadFile(filepath.Join(fixtures.EventsTestdata(t), "recommendation-result.json"))
+	raw, err := os.ReadFile(filepath.Join(fixtures.WireTestdata(t), "recommendation-result.json"))
 	if err != nil {
 		t.Fatalf("read golden: %v", err)
 	}
@@ -48,10 +97,10 @@ func resultMessageOf(t *testing.T, eventType string, causationID *string, payloa
 
 	env := eventstest.NewEnvelope(eventType, "corr-1", "platform", causationID, payload)
 
-	return candleEnvelopeMessage(t, &env)
+	return resultEnvelopeMessage(t, &env)
 }
 
-func fetchResultDelivery(t *testing.T, reader *fakeRawCandleReader) recommendationresult.Delivery {
+func fetchResultDelivery(t *testing.T, reader *fakeRawResultReader) recommendationresult.Delivery {
 	t.Helper()
 
 	source, err := messaging.NewRecommendationResultSource(reader)
@@ -67,7 +116,7 @@ func fetchResultDelivery(t *testing.T, reader *fakeRawCandleReader) recommendati
 	return delivery
 }
 
-func assertSkippedAndCommitted(t *testing.T, delivery *recommendationresult.Delivery, reader *fakeRawCandleReader) {
+func assertSkippedAndCommitted(t *testing.T, delivery *recommendationresult.Delivery, reader *fakeRawResultReader) {
 	t.Helper()
 
 	if _, ok := delivery.Result(); ok {
@@ -95,7 +144,7 @@ func TestRecommendationResultSourceDecodesPlatformExample(t *testing.T) {
 	t.Parallel()
 
 	message := resultGoldenMessage(t)
-	reader := &fakeRawCandleReader{queue: []broker.Message{message}}
+	reader := &fakeRawResultReader{queue: []broker.Message{message}}
 	delivery := fetchResultDelivery(t, reader)
 
 	result, ok := delivery.Result()
@@ -128,7 +177,7 @@ func TestRecommendationResultSourceTreatsMissingCausationAsEmpty(t *testing.T) {
 	t.Parallel()
 
 	message := resultMessageOf(t, recommendationevents.EventTypeRecommendationResult, nil, validResultPayload())
-	delivery := fetchResultDelivery(t, &fakeRawCandleReader{queue: []broker.Message{message}})
+	delivery := fetchResultDelivery(t, &fakeRawResultReader{queue: []broker.Message{message}})
 
 	result, ok := delivery.Result()
 	if !ok {
@@ -151,7 +200,7 @@ func TestRecommendationResultSourceKeepsUnknownStatusAsResult(t *testing.T) {
 	payload.RecommendationStatus = "SOMETHING_NEW"
 
 	message := resultMessageOf(t, recommendationevents.EventTypeRecommendationResult, nil, payload)
-	delivery := fetchResultDelivery(t, &fakeRawCandleReader{queue: []broker.Message{message}})
+	delivery := fetchResultDelivery(t, &fakeRawResultReader{queue: []broker.Message{message}})
 
 	result, ok := delivery.Result()
 	if !ok || result.Status() != "SOMETHING_NEW" || result.Accepted() {
@@ -162,7 +211,7 @@ func TestRecommendationResultSourceKeepsUnknownStatusAsResult(t *testing.T) {
 func TestRecommendationResultSourceSkipsAndCommitsBrokenEnvelopeJSON(t *testing.T) {
 	t.Parallel()
 
-	reader := &fakeRawCandleReader{queue: []broker.Message{{Topic: resultTopic, Value: []byte("{not json")}}}
+	reader := &fakeRawResultReader{queue: []broker.Message{{Topic: resultTopic, Value: []byte("{not json")}}}
 	delivery := fetchResultDelivery(t, reader)
 
 	assertSkippedAndCommitted(t, &delivery, reader)
@@ -172,7 +221,7 @@ func TestRecommendationResultSourceSkipsAndCommitsForeignEventType(t *testing.T)
 	t.Parallel()
 
 	message := resultMessageOf(t, "strategy.recommendation.created", nil, validResultPayload())
-	reader := &fakeRawCandleReader{queue: []broker.Message{message}}
+	reader := &fakeRawResultReader{queue: []broker.Message{message}}
 	delivery := fetchResultDelivery(t, reader)
 
 	assertSkippedAndCommitted(t, &delivery, reader)
@@ -183,7 +232,7 @@ func TestRecommendationResultSourceSkipsAndCommitsUndecodablePayload(t *testing.
 
 	payload := map[string]any{"recommendationId": "recommendation-1", "sequenceNumber": "not-a-number"}
 	message := resultMessageOf(t, recommendationevents.EventTypeRecommendationResult, nil, payload)
-	reader := &fakeRawCandleReader{queue: []broker.Message{message}}
+	reader := &fakeRawResultReader{queue: []broker.Message{message}}
 	delivery := fetchResultDelivery(t, reader)
 
 	assertSkippedAndCommitted(t, &delivery, reader)
@@ -196,7 +245,7 @@ func TestRecommendationResultSourceSkipsAndCommitsResultBreakingInvariants(t *te
 	payload.RecommendationID = ""
 
 	message := resultMessageOf(t, recommendationevents.EventTypeRecommendationResult, nil, payload)
-	reader := &fakeRawCandleReader{queue: []broker.Message{message}}
+	reader := &fakeRawResultReader{queue: []broker.Message{message}}
 	delivery := fetchResultDelivery(t, reader)
 
 	assertSkippedAndCommitted(t, &delivery, reader)
@@ -208,7 +257,7 @@ func TestRecommendationResultSourceDoesNotUseMessageKey(t *testing.T) {
 	message := resultMessageOf(t, recommendationevents.EventTypeRecommendationResult, nil, validResultPayload())
 	message.Key = []byte("some-other-account")
 
-	delivery := fetchResultDelivery(t, &fakeRawCandleReader{queue: []broker.Message{message}})
+	delivery := fetchResultDelivery(t, &fakeRawResultReader{queue: []broker.Message{message}})
 	if _, ok := delivery.Result(); !ok {
 		t.Fatal("the Kafka key must not influence decoding")
 	}
@@ -218,7 +267,7 @@ func TestRecommendationResultSourceFetchPropagatesUnderlyingError(t *testing.T) 
 	t.Parallel()
 
 	boom := errors.New("fetch boom")
-	reader := &fakeRawCandleReader{fetchErr: boom}
+	reader := &fakeRawResultReader{fetchErr: boom}
 
 	source, err := messaging.NewRecommendationResultSource(reader)
 	if err != nil {
@@ -239,7 +288,7 @@ func TestRecommendationResultSourceCommitPropagatesError(t *testing.T) {
 
 	boom := errors.New("commit boom")
 	message := resultMessageOf(t, recommendationevents.EventTypeRecommendationResult, nil, validResultPayload())
-	reader := &fakeRawCandleReader{queue: []broker.Message{message}, commitErr: boom}
+	reader := &fakeRawResultReader{queue: []broker.Message{message}, commitErr: boom}
 	delivery := fetchResultDelivery(t, reader)
 
 	if err := delivery.Commit(context.Background()); !errors.Is(err, boom) {

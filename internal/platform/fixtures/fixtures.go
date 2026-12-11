@@ -8,10 +8,10 @@ import (
 
 const moduleFile = "go.mod"
 
-func EventsTestdata(tb testing.TB) string {
+func WireTestdata(tb testing.TB) string {
 	tb.Helper()
 
-	return filepath.Join(ModuleRoot(tb), "internal", "transport", "events", "testdata")
+	return filepath.Join(ModuleRoot(tb), "internal", "platform", "events", "testdata")
 }
 
 func ModuleRoot(tb testing.TB) string {
@@ -22,6 +22,12 @@ func ModuleRoot(tb testing.TB) string {
 		tb.Fatalf("get working directory: %v", err)
 	}
 
+	return ModuleRootFrom(tb, dir)
+}
+
+func ModuleRootFrom(tb testing.TB, dir string) string {
+	tb.Helper()
+
 	for {
 		if _, err := os.Stat(filepath.Join(dir, moduleFile)); err == nil {
 			return dir
@@ -29,7 +35,7 @@ func ModuleRoot(tb testing.TB) string {
 
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			tb.Fatalf("no %s found above the test working directory", moduleFile)
+			tb.Fatalf("no %s found above %s", moduleFile, dir)
 		}
 
 		dir = parent

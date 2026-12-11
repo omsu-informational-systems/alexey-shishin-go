@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/events/candleevents"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market/internal/candleevents"
 )
 
 func TestCandleClosedPayloadRoundTrip(t *testing.T) {

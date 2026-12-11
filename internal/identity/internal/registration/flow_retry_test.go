@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/identity/account"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/identity/account/accounttest"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/identity/registration"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/identity/accounttest"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/identity/internal/account"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/identity/internal/registration"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/health"
 )
 

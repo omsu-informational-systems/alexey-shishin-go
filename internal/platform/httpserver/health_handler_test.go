@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/health"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/httpserver"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/httpserver"
 )
 
 func TestHealthHandlerReturnsOKWithoutAuthorization(t *testing.T) {

@@ -3,9 +3,9 @@ package messaging
 import (
 	"strings"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/market/market"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/events"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/events/candleevents"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market/internal/candleevents"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market/internal/market"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/events"
 )
 
 const eventTypeCandleClosed = "market.candle.closed"

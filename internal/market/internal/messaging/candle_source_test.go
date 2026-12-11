@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/broker"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/events"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/events/candleevents"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/events/eventstest"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/messaging"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market/internal/candleevents"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market/internal/messaging"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/broker"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/events"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/events/eventstest"
 )
 
 type fakeRawCandleReader struct {

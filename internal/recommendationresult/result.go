@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/identity/account"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/identity"
 )
 
 type Status string
@@ -114,8 +114,8 @@ func validateResultSpec(spec *ResultSpec) error {
 	return nil
 }
 
-func (r Result) IsFor(identity account.Identity) bool {
-	return r.accountID == identity.AccountID() && r.strategyID == identity.StrategyID()
+func (r Result) IsFor(registered identity.Identity) bool {
+	return r.accountID == registered.AccountID() && r.strategyID == registered.StrategyID()
 }
 
 func (r Result) Accepted() bool { return r.status == StatusAccepted }

@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/identity/registration"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/events"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/events/registrationevents"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/identity/internal/registration"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/identity/internal/registrationevents"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/events"
 )
 
 type rawRequestProducer interface {

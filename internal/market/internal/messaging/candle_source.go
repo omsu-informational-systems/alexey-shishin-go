@@ -7,11 +7,11 @@ import (
 	"fmt"
 	"log/slog"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/market/candles"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/market/market"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/broker"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/events"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/events/candleevents"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market/internal/candleevents"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market/internal/candles"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/market/internal/market"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/broker"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/events"
 )
 
 type rawCandleReader interface {
