@@ -5,7 +5,7 @@ import (
 	"log/slog"
 	"sync"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/registration"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/identity/registration"
 )
 
 type registrar interface {

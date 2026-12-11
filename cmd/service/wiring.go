@@ -11,21 +11,21 @@ import (
 
 	kafka "github.com/segmentio/kafka-go"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/account"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/app"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/broker"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/candles"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/clock"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/config"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/events"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/health"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/heartbeat"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/httpserver"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/ids"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/ledger"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/messaging"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/registration"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/strategy"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/identity/account"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/identity/registration"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/market/candles"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/processing/ledger"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/processing/strategy"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/clock"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/health"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/ids"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/broker"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/events"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/httpserver"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/messaging"
 )
 
 const producerBatchTimeout = 10 * time.Millisecond

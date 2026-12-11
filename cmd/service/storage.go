@@ -6,12 +6,12 @@ import (
 	"log/slog"
 
 	"github.com/omsu-informational-systems/alexey-shishin/internal/config"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/health"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/ledger"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/postgres"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/startup"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/strategy/vwap"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/strategy/vwap/statecodec"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/processing/ledger"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/processing/postgres"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/processing/startup"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/processing/strategy/vwap"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/processing/strategy/vwap/statecodec"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/health"
 )
 
 func stateCodecs() ledger.StateCodecRegistry {

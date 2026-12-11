@@ -9,12 +9,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/account"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/account/accounttest"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/clock"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/events"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/events/heartbeatevents"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/heartbeat"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/identity/account"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/identity/account/accounttest"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/clock"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/events"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/events/heartbeatevents"
 )
 
 type fakeCounters struct {

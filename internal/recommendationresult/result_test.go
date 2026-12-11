@@ -3,8 +3,8 @@ package recommendationresult_test
 import (
 	"testing"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/account"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/account/accounttest"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/identity/account"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/identity/account/accounttest"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/recommendationresult"
 )
 

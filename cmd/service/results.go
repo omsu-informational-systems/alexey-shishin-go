@@ -7,12 +7,12 @@ import (
 
 	kafka "github.com/segmentio/kafka-go"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/account"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/broker"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/clock"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/config"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/messaging"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/identity/account"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/clock"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/recommendationresult"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/broker"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/transport/messaging"
 )
 
 const (

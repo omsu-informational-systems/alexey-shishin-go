@@ -4,7 +4,7 @@ import (
 	"log/slog"
 
 	"github.com/omsu-informational-systems/alexey-shishin/internal/config"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/strategy/vwap"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/modules/processing/strategy/vwap"
 )
 
 func newVWAPReversion(cfg config.VWAP, logger *slog.Logger) *vwap.Reversion {
