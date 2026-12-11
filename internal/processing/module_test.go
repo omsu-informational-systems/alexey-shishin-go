@@ -71,7 +71,6 @@ func validDeps(opener *brokertest.Opener, fatal *fatalRecorder, logs *bytes.Buff
 		Logger:    slog.New(slog.NewJSONHandler(logs, nil)),
 		Opener:    opener,
 		Publisher: &eventstest.Producer{},
-		Identity:  accounttest.Identity(),
 		Sequence:  markettest.NewStats(),
 		Clock:     clock.System(),
 		Fatal:     fatal.record,
@@ -84,6 +83,10 @@ func newModule(t *testing.T, cfg processing.Config, deps processing.Deps) *proce
 	module := processing.New(context.Background(), cfg, deps)
 	if module == nil {
 		t.Fatal("expected a module")
+	}
+
+	if !module.Assemble(accounttest.Identity()) {
+		t.Fatal("expected assemble to succeed")
 	}
 
 	t.Cleanup(module.Close)
@@ -113,7 +116,7 @@ func awaitDone(t *testing.T, done <-chan struct{}) {
 	}
 }
 
-func TestNewReportsFatalAndReturnsNoModuleForInvalidVWAPParams(t *testing.T) {
+func TestAssembleReportsFatalAndFailsForInvalidVWAPParams(t *testing.T) {
 	t.Parallel()
 
 	cfg := validConfig()
@@ -122,8 +125,14 @@ func TestNewReportsFatalAndReturnsNoModuleForInvalidVWAPParams(t *testing.T) {
 	fatal := &fatalRecorder{}
 
 	module := processing.New(context.Background(), cfg, validDeps(&brokertest.Opener{}, fatal, &bytes.Buffer{}))
-	if module != nil {
-		t.Fatal("expected no module when the strategy params are invalid")
+	if module == nil {
+		t.Fatal("expected a module after New, regardless of the strategy params")
+	}
+
+	t.Cleanup(module.Close)
+
+	if module.Assemble(accounttest.Identity()) {
+		t.Fatal("expected assemble to fail when the strategy params are invalid")
 	}
 
 	calls := fatal.snapshot()
@@ -132,15 +141,22 @@ func TestNewReportsFatalAndReturnsNoModuleForInvalidVWAPParams(t *testing.T) {
 	}
 }
 
-func TestNewReportsFatalAndReturnsNoModuleForMissingPublisher(t *testing.T) {
+func TestAssembleReportsFatalAndFailsForMissingPublisher(t *testing.T) {
 	t.Parallel()
 
 	fatal := &fatalRecorder{}
 	deps := validDeps(&brokertest.Opener{}, fatal, &bytes.Buffer{})
 	deps.Publisher = nil
 
-	if module := processing.New(context.Background(), validConfig(), deps); module != nil {
-		t.Fatal("expected no module without a publisher")
+	module := processing.New(context.Background(), validConfig(), deps)
+	if module == nil {
+		t.Fatal("expected a module after New, regardless of the publisher")
+	}
+
+	t.Cleanup(module.Close)
+
+	if module.Assemble(accounttest.Identity()) {
+		t.Fatal("expected assemble to fail without a publisher")
 	}
 
 	calls := fatal.snapshot()
@@ -149,7 +165,29 @@ func TestNewReportsFatalAndReturnsNoModuleForMissingPublisher(t *testing.T) {
 	}
 }
 
-func TestNewLogsTheConfiguredVWAPParameters(t *testing.T) {
+func TestNewDoesNotValidateVWAPOrPublisher(t *testing.T) {
+	t.Parallel()
+
+	cfg := validConfig()
+	cfg.VWAP.Window = 0
+
+	fatal := &fatalRecorder{}
+	deps := validDeps(&brokertest.Opener{}, fatal, &bytes.Buffer{})
+	deps.Publisher = nil
+
+	module := processing.New(context.Background(), cfg, deps)
+	if module == nil {
+		t.Fatal("expected a module")
+	}
+
+	t.Cleanup(module.Close)
+
+	if calls := fatal.snapshot(); len(calls) != 0 {
+		t.Fatalf("New must not validate the strategy or the publisher, got fatal calls %v", calls)
+	}
+}
+
+func TestAssembleLogsTheConfiguredVWAPParameters(t *testing.T) {
 	t.Parallel()
 
 	var logs bytes.Buffer

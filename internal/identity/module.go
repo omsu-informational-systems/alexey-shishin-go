@@ -48,7 +48,7 @@ func (m *Module) HealthCheckers() []health.Checker {
 	return []health.Checker{m.RegistrationHealth(), m.RegistrationReaderHealth()}
 }
 
-func (m *Module) Register(ctx context.Context) (RegistrationResult, error) {
+func (m *Module) Register(ctx context.Context, account Identity) (RegistrationResult, error) {
 	reader, err := m.deps.Opener.OpenConsumer(ctx, broker.ConsumerSpec{
 		Topic:       m.cfg.RegistrationResultTopic,
 		GroupSuffix: registrationGroupSuffix,
@@ -69,10 +69,10 @@ func (m *Module) Register(ctx context.Context) (RegistrationResult, error) {
 
 	defer func() { _ = reader.Close() }()
 
-	return m.runFlow(ctx, reader)
+	return m.runFlow(ctx, reader, account)
 }
 
-func (m *Module) runFlow(ctx context.Context, reader broker.Consumer) (RegistrationResult, error) {
+func (m *Module) runFlow(ctx context.Context, reader broker.Consumer, account Identity) (RegistrationResult, error) {
 	publisher, err := messaging.NewRegistrationPublisher(m.deps.Publisher, m.envelopes)
 	if err != nil {
 		m.deps.Fatal("registration publisher setup failed", err)
@@ -90,7 +90,7 @@ func (m *Module) runFlow(ctx context.Context, reader broker.Consumer) (Registrat
 	flow := &registration.Flow{
 		Producer:     publisher,
 		Consumer:     source,
-		Identity:     m.deps.Identity,
+		Identity:     account,
 		RequestTopic: m.cfg.RegistrationRequestTopic,
 		ResultTopic:  m.cfg.RegistrationResultTopic,
 		Health:       m.registrationHealth,
@@ -102,12 +102,12 @@ func (m *Module) runFlow(ctx context.Context, reader broker.Consumer) (Registrat
 	return flow.Run(ctx)
 }
 
-func (m *Module) Heartbeat(counters HeartbeatCounters) Runner {
+func (m *Module) Heartbeat(account Identity, counters HeartbeatCounters) Runner {
 	return &heartbeat.Heartbeat{
 		Producer:        m.deps.Publisher,
 		Topic:           m.cfg.HeartbeatTopic,
 		Interval:        m.cfg.HeartbeatInterval,
-		Identity:        m.deps.Identity,
+		Identity:        account,
 		InstanceID:      m.deps.IDs.NewID(),
 		StartedAt:       m.deps.Clock.Now().UTC(),
 		Candles:         counters.Candles,

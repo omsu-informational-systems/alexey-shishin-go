@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/omsu-informational-systems/alexey-shishin/internal/identity"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/broker"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/health"
@@ -30,6 +31,7 @@ type Module struct {
 	params   postgres.Params
 	db       *postgres.DB
 	retries  *startup.Retrier
+	account  identity.Identity
 	recorder *strategy.Handler
 	chain    *ledger.RetryingHandler
 	restorer *ledger.Restorer
@@ -45,21 +47,13 @@ func New(ctx context.Context, cfg Config, deps Deps) *Module {
 		return nil
 	}
 
-	module := &Module{
+	return &Module{
 		cfg:     cfg,
 		deps:    deps,
 		params:  params,
 		db:      db,
 		retries: startup.NewRetrier(deps.Logger),
 	}
-
-	if !module.assemble() {
-		db.Close()
-
-		return nil
-	}
-
-	return module
 }
 
 func postgresParams(settings PostgresSettings) postgres.Params {
@@ -79,8 +73,10 @@ func stateCodecs() ledger.StateCodecRegistry {
 	}
 }
 
-func (m *Module) assemble() bool {
-	publisher, err := messaging.NewRecommendationPublisher(m.deps.Publisher, m.deps.Identity)
+func (m *Module) Assemble(account identity.Identity) bool {
+	m.account = account
+
+	publisher, err := messaging.NewRecommendationPublisher(m.deps.Publisher, account)
 	if err != nil {
 		m.deps.Fatal("recommendation publisher setup failed", err)
 
@@ -116,7 +112,7 @@ func (m *Module) newRecommendationHandler(
 		Strategy:  strategy.NewContractGuard(reversion, m.deps.Logger),
 		Publisher: publisher,
 		Clock:     m.deps.Clock,
-		Identity:  m.deps.Identity,
+		Identity:  m.account,
 		Topic:     m.cfg.RecommendationTopic,
 		Logger:    m.deps.Logger,
 		Journal:   journal,
@@ -241,7 +237,7 @@ func (m *Module) RunResults(ctx context.Context) {
 
 	consumer := &recommendationresult.Consumer{
 		Source:   source,
-		Identity: m.deps.Identity,
+		Identity: m.account,
 		Logger:   m.deps.Logger,
 		Clock:    m.deps.Clock,
 	}

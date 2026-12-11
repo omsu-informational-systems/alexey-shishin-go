@@ -61,7 +61,6 @@ type Deps struct {
 	Logger    *slog.Logger
 	Opener    broker.ConsumerOpener
 	Publisher broker.EnvelopePublisher
-	Identity  Identity
 	Clock     clock.Clock
 	IDs       IDSource
 	Fatal     func(message string, err error)
