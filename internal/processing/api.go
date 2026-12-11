@@ -4,7 +4,6 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/omsu-informational-systems/alexey-shishin/internal/identity"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/broker"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/clock"
@@ -40,7 +39,6 @@ type Deps struct {
 	Logger    *slog.Logger
 	Opener    broker.ConsumerOpener
 	Publisher broker.EnvelopePublisher
-	Identity  identity.Identity
 	Sequence  market.CandleStats
 	Clock     clock.Clock
 	Fatal     func(message string, err error)

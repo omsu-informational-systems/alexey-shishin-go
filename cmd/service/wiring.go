@@ -54,12 +54,16 @@ func wire(logger *slog.Logger) *wiredService {
 	modules := buildModules(ctx, cfg, logger, client)
 
 	registry := health.NewRegistry(healthCheckers(&modules, producerHealth)...)
+	handle := startHTTPServer(cfg, logger, registry)
+
+	registered := setupIdentity(cfg, logger)
+	modules.processing.Assemble(registered)
 
 	return &wiredService{
-		httpHandle:      startHTTPServer(cfg, logger, registry),
+		httpHandle:      handle,
 		ctx:             ctx,
 		stop:            stop,
-		serviceDone:     runServiceAsync(ctx, &modules, logger),
+		serviceDone:     runServiceAsync(ctx, &modules, registered, logger),
 		client:          client,
 		processing:      modules.processing,
 		shutdownTimeout: shutdownTimeout,
@@ -68,7 +72,6 @@ func wire(logger *slog.Logger) *wiredService {
 
 func buildModules(ctx context.Context, cfg config.Config, logger *slog.Logger, client *broker.Client) moduleSet {
 	fatalFunc := func(message string, err error) { fatal(logger, message, err) }
-	registered := setupIdentity(cfg, logger)
 
 	marketModule := market.New(market.Config{CandleTopic: cfg.CandleTopic}, market.Deps{
 		Logger: logger, Opener: client, Fatal: fatalFunc,
@@ -77,11 +80,11 @@ func buildModules(ctx context.Context, cfg config.Config, logger *slog.Logger, c
 	return moduleSet{
 		market: marketModule,
 		identity: identity.New(identityConfig(cfg), identity.Deps{
-			Logger: logger, Opener: client, Publisher: client.Producer(), Identity: registered,
+			Logger: logger, Opener: client, Publisher: client.Producer(),
 			Clock: clock.System(), IDs: ids.SystemSource{}, Fatal: fatalFunc,
 		}),
 		processing: processing.New(ctx, processingConfig(cfg), processing.Deps{
-			Logger: logger, Opener: client, Publisher: client.Producer(), Identity: registered,
+			Logger: logger, Opener: client, Publisher: client.Producer(),
 			Sequence: marketModule.Stats(), Clock: clock.System(), Fatal: fatalFunc,
 		}),
 	}
@@ -98,12 +101,16 @@ func healthCheckers(modules *moduleSet, producerHealth health.Checker) []health.
 	return append(checkers, modules.processing.HealthCheckers()...)
 }
 
-func runServiceAsync(ctx context.Context, modules *moduleSet, logger *slog.Logger) chan struct{} {
+func runServiceAsync(
+	ctx context.Context, modules *moduleSet, account identity.Identity, logger *slog.Logger,
+) chan struct{} {
 	service := &app.Service{
-		Logger:    logger,
-		Registrar: app.RegistrarFunc(modules.identity.Register),
+		Logger: logger,
+		Registrar: app.RegistrarFunc(func(ctx context.Context) (identity.RegistrationResult, error) {
+			return modules.identity.Register(ctx, account)
+		}),
 		OnRegistered: []app.Runner{
-			modules.identity.Heartbeat(identity.HeartbeatCounters{
+			modules.identity.Heartbeat(account, identity.HeartbeatCounters{
 				Candles:         modules.market.Stats(),
 				Recommendations: modules.processing,
 			}),

@@ -154,7 +154,6 @@ func newModule(opener *fakeOpener, publisher broker.EnvelopePublisher, fatal *fa
 		Logger:    slog.New(slog.DiscardHandler),
 		Opener:    opener,
 		Publisher: publisher,
-		Identity:  accounttest.Identity(),
 		Clock:     clock.System(),
 		IDs:       ids.SystemSource{},
 		Fatal:     fatal.record,
@@ -185,7 +184,7 @@ func TestRegisterOpensTheResultConsumerWithTopicGroupSuffixAndFirstOffset(t *tes
 	fatal := &fatalRecorder{}
 	module := newModule(opener, newRecordingPublisher(), fatal)
 
-	_, err := module.Register(context.Background())
+	_, err := module.Register(context.Background(), accounttest.Identity())
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("a closed broker client must surface as context.Canceled, got %v", err)
 	}
@@ -220,7 +219,7 @@ func TestRegisterReportsFatalWhenTheReaderSetupFails(t *testing.T) {
 	fatal := &fatalRecorder{}
 	module := newModule(&fakeOpener{err: setupErr}, newRecordingPublisher(), fatal)
 
-	_, err := module.Register(context.Background())
+	_, err := module.Register(context.Background(), accounttest.Identity())
 	if !errors.Is(err, setupErr) {
 		t.Fatalf("expected the setup error, got %v", err)
 	}
@@ -240,7 +239,7 @@ func TestRegisterStaysSilentWhenTheReaderSetupFailsDuringShutdown(t *testing.T) 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	if _, err := module.Register(ctx); !errors.Is(err, context.Canceled) {
+	if _, err := module.Register(ctx, accounttest.Identity()); !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected context.Canceled, got %v", err)
 	}
 
@@ -256,7 +255,7 @@ func TestRegisterReportsFatalWhenThePublisherIsMissing(t *testing.T) {
 	fatal := &fatalRecorder{}
 	module := newModule(&fakeOpener{consumer: consumer}, nil, fatal)
 
-	if _, err := module.Register(context.Background()); err == nil {
+	if _, err := module.Register(context.Background(), accounttest.Identity()); err == nil {
 		t.Fatal("expected an error without a publisher")
 	}
 
@@ -296,7 +295,7 @@ func TestRegisterPublishesTheRequestAndReturnsTheRegisteredResult(t *testing.T) 
 	errCh := make(chan error, 1)
 
 	go func() {
-		result, err := module.Register(context.Background())
+		result, err := module.Register(context.Background(), accounttest.Identity())
 		resultCh <- result
 
 		errCh <- err
@@ -361,13 +360,12 @@ func TestHeartbeatPublishesIdentityCountersAndVersion(t *testing.T) {
 		Logger:    slog.New(slog.DiscardHandler),
 		Opener:    &fakeOpener{},
 		Publisher: publisher,
-		Identity:  accounttest.Identity(),
 		Clock:     clock.NewFake(started),
 		IDs:       &sequenceIDs{},
 		Fatal:     (&fatalRecorder{}).record,
 	})
 
-	runner := module.Heartbeat(identity.HeartbeatCounters{
+	runner := module.Heartbeat(accounttest.Identity(), identity.HeartbeatCounters{
 		Candles:         candleCounters{},
 		Recommendations: recommendationCounter{},
 	})
