@@ -11,7 +11,7 @@ COPY internal ./internal
 
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/service ./cmd/service
 
-FROM alpine:3.20 AS runtime
+FROM alpine:3.25 AS runtime
 
 ARG SERVICE_PORT=8080
 ARG SERVICE_VERSION=0.1.0
