@@ -1,6 +1,6 @@
 module github.com/omsu-informational-systems/alexey-shishin
 
-go 1.25.11
+go 1.26.12
 
 require (
 	github.com/golang-migrate/migrate/v4 v4.20.1
