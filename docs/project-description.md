@@ -324,8 +324,7 @@ producer/consumer с ручным commit, собственный тип `broker.
 после успеха всех обработчиков, в том числе после пропуска устаревшей свечи.
 Новые обработчики подключаются без правки потребителя.
 - Рекомендация (`internal/processing/internal/strategy`): интерфейс `Strategy`, объявленный
-на стороне потребителя, базовая реализация `HoldStrategy` (всегда `HOLD`, `confidence`
-0, `suggestedQuantity` 0) и `Handler`, который строит доменную
+на стороне потребителя, и `Handler`, который строит доменную
 `Recommendation` и публикует её синхронно через порт `RecommendationPublisher`
 (конверт `strategy.recommendation.created` собирает `internal/processing/internal/messaging`), по одному на
 свечу; `eventId` и `recommendationId` выводятся детерминированно из `eventId`
@@ -343,7 +342,7 @@ skipped» с `candleAgeMs` и `maxCandleAgeMs`, а позиция чтения �
 состояния»); без него поведение прежнее.
 - Стратегия возврата к VWAP (`internal/processing/internal/strategy/vwap`): тип `Reversion`
 реализует `strategy.Strategy`; решение проверяет `strategy.ContractGuard`; в
-`cmd/service` вместо `HoldStrategy` подставляется `Reversion` в обёртке
+`cmd/service` в `Handler` подставляется `Reversion` в обёртке
 `ContractGuard`, а в `FreshnessGuard.OnStale` стоит `ledger.StaleRecorder` над тем же
 `Reversion`. `Reversion` отдаёт и принимает состояние серии (`Snapshot`, `Restore`,
 `Forget`). Подробности — в разделе «Стратегия».
@@ -443,7 +442,7 @@ fitness-тесты направления импортов `internal/archtest`. 
 | Heartbeat (`internal/identity/internal/heartbeat`)                       | Периодический heartbeat                      | Тикер \~5 с, счётчики через узкие интерфейсы, `metadata`                                                               | реализован                                                                                             |
 | Candle Consumer (`internal/market/internal/candles`)                   | Приём `market.candle.closed`                 | Порт `Source`/`Delivery` (проверку обёртки и полей свечи делает `internal/market/internal/messaging`), цикл чтения + цепочка `Handler` (`Stats`, `ledger.RetryingHandler` над `strategy.FreshnessGuard`, `LogHandler`), commit после всех обработчиков | реализован                                                                                             |
 | Application (`internal/app`)                           | Сценарий запуска                             | Регистрация → запуск heartbeat, свечей и чтения результатов рекомендаций только после `REGISTERED`                      | реализован                                                                                             |
-| Strategy Handler (`internal/processing/internal/strategy`)                 | Рекомендация на каждую корректную свечу не старше порога | `Strategy` + `HoldStrategy`, детерминированные `eventId`/`recommendationId`, синхронная публикация через порт `RecommendationPublisher` (реализует `internal/processing/internal/messaging`), `FreshnessGuard` пропускает устаревшие свечи; необязательный `Journal` — проверка дубля и запись до публикации | реализован (Задание 3); стратегию подставляет `cmd/service` (Задание 4), `Journal` — Задание 5                                                                  |
+| Strategy Handler (`internal/processing/internal/strategy`)                 | Рекомендация на каждую корректную свечу не старше порога | `Strategy`, детерминированные `eventId`/`recommendationId`, синхронная публикация через порт `RecommendationPublisher` (реализует `internal/processing/internal/messaging`), `FreshnessGuard` пропускает устаревшие свечи; необязательный `Journal` — проверка дубля и запись до публикации | реализован (Задание 3); стратегию подставляет `cmd/service` (Задание 4), `Journal` — Задание 5                                                                  |
 | Strategy Engine (VWAP, `internal/processing/internal/strategy/vwap`)       | Расчёт VWAP, сигналы `BUY`/`SELL`/`HOLD`, закрытие дня | Окно по `runId` + тикер и торговой дате, прогрев, позиция-намерение, `confidence`/`reason`/`metadata`; `strategy.ContractGuard` проверяет решение; `FreshnessGuard.OnStale` (`ledger.StaleRecorder`) подаёт устаревшие свечи в окно; `Snapshot`/`Restore`/`Forget` состояния серии | реализован (Задание 4) |
 | Postgres (`internal/processing/internal/postgres`)                         | Хранение свечей, рекомендаций и состояния серий | Пул `pgx` (`pgxpool`), ожидание БД с backoff, встроенные миграции `golang-migrate`, `Store` (транзакции, классификация временных ошибок), компонент `postgres` в `/health`; пароль не попадает в журнал | реализован (Задание 5) |
 | Ledger (`internal/processing/internal/ledger`)                             | Журнал обработки свечи и восстановление      | `Journal` (`Prior`/`Record`/`MarkPublished` для `strategy.Handler`), `StaleRecorder`, `SeriesSync` (повторная загрузка серии после сбоя записи), `Restorer` (старт), `RetryingHandler` (повтор при временной ошибке БД); store-интерфейсы объявлены здесь, `internal/processing/internal/postgres` их реализует | реализован (Задание 5) |

@@ -20,14 +20,14 @@ func TestHandlerIsDeterministicAcrossRepeatedDelivery(t *testing.T) {
 
 	pub1 := &strategy.FakePublisherForTest{}
 
-	h1 := &strategy.Handler{Strategy: strategy.HoldStrategy{}, Publisher: pub1, Clock: clock, Identity: strategy.TestIdentityForTest(), Topic: "t"}
+	h1 := &strategy.Handler{Strategy: strategy.HoldStrategyForTest{}, Publisher: pub1, Clock: clock, Identity: strategy.TestIdentityForTest(), Topic: "t"}
 	if err := h1.HandleCandle(context.Background(), cc); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
 	pub2 := &strategy.FakePublisherForTest{}
 
-	h2 := &strategy.Handler{Strategy: strategy.HoldStrategy{}, Publisher: pub2, Clock: clock, Identity: strategy.TestIdentityForTest(), Topic: "t"}
+	h2 := &strategy.Handler{Strategy: strategy.HoldStrategyForTest{}, Publisher: pub2, Clock: clock, Identity: strategy.TestIdentityForTest(), Topic: "t"}
 	if err := h2.HandleCandle(context.Background(), cc); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -46,7 +46,7 @@ func TestHandlerProducesExactlyOnceAndPropagatesPublishError(t *testing.T) {
 
 	cc := strategy.LoadCandleFixtureForTest(t)
 	pub := &strategy.FakePublisherForTest{Err: errors.New("broker down")}
-	h := &strategy.Handler{Strategy: strategy.HoldStrategy{}, Publisher: pub, Identity: strategy.TestIdentityForTest(), Topic: "t"}
+	h := &strategy.Handler{Strategy: strategy.HoldStrategyForTest{}, Publisher: pub, Identity: strategy.TestIdentityForTest(), Topic: "t"}
 
 	if err := h.HandleCandle(context.Background(), cc); err == nil {
 		t.Fatalf("expected the publish error to propagate")
@@ -101,7 +101,7 @@ func TestHandlerPassesNonNilEmptyMetadataWhenStrategyReturnsNone(t *testing.T) {
 
 	cc := strategy.LoadCandleFixtureForTest(t)
 	pub := &strategy.FakePublisherForTest{}
-	h := &strategy.Handler{Strategy: strategy.HoldStrategy{}, Publisher: pub, Identity: strategy.TestIdentityForTest(), Topic: "t"}
+	h := &strategy.Handler{Strategy: strategy.HoldStrategyForTest{}, Publisher: pub, Identity: strategy.TestIdentityForTest(), Topic: "t"}
 
 	if err := h.HandleCandle(context.Background(), cc); err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -123,7 +123,7 @@ func TestHandlerLogsCandleAgeMsOnPublish(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(&buf, nil))
 	pub := &strategy.FakePublisherForTest{}
 	h := &strategy.Handler{
-		Strategy:  strategy.HoldStrategy{},
+		Strategy:  strategy.HoldStrategyForTest{},
 		Publisher: pub,
 		Clock:     strategy.FixedClockForTest(cc.OccurredAt().Add(7 * time.Second)),
 		Identity:  strategy.TestIdentityForTest(),
@@ -149,7 +149,7 @@ func TestHandlerNeverLogsSecretKeyOrFullPayload(t *testing.T) {
 
 	logger := slog.New(slog.NewTextHandler(&buf, nil))
 	pub := &strategy.FakePublisherForTest{}
-	h := &strategy.Handler{Strategy: strategy.HoldStrategy{}, Publisher: pub, Identity: strategy.TestIdentityForTest(), Topic: "t", Logger: logger}
+	h := &strategy.Handler{Strategy: strategy.HoldStrategyForTest{}, Publisher: pub, Identity: strategy.TestIdentityForTest(), Topic: "t", Logger: logger}
 
 	if err := h.HandleCandle(context.Background(), cc); err != nil {
 		t.Fatalf("unexpected error: %v", err)
