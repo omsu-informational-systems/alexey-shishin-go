@@ -1,9 +1,7 @@
 package strategy_test
 
 import (
-	"bytes"
 	"encoding/json"
-	"flag"
 	"os"
 	"path/filepath"
 	"testing"
@@ -14,38 +12,10 @@ import (
 	"github.com/omsu-informational-systems/alexey-shishin/internal/processing/internal/strategy"
 )
 
-var updateGolden = flag.Bool("update", false, "regenerate golden files from the current code output")
-
 func goldenPath(t *testing.T, relPath string) string {
 	t.Helper()
 
 	return filepath.Join(fixtures.WireTestdata(t), relPath)
-}
-
-func checkGolden(t *testing.T, relPath string, got []byte) {
-	t.Helper()
-
-	path := goldenPath(t, relPath)
-	if *updateGolden {
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatalf("mkdir golden dir for %s: %v", path, err)
-		}
-
-		if err := os.WriteFile(path, got, 0o644); err != nil {
-			t.Fatalf("write golden %s: %v", path, err)
-		}
-
-		return
-	}
-
-	want, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read golden %s (run with -update to regenerate): %v", path, err)
-	}
-
-	if !bytes.Equal(want, got) {
-		t.Fatalf("golden mismatch for %s:\n--- want ---\n%s\n--- got ---\n%s", path, want, got)
-	}
 }
 
 func readGoldenAsMap(t *testing.T, relPath string) map[string]any {
@@ -62,17 +32,6 @@ func readGoldenAsMap(t *testing.T, relPath string) map[string]any {
 	}
 
 	return row
-}
-
-func marshalJSON(t *testing.T, v any) []byte {
-	t.Helper()
-
-	out, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-
-	return append(out, '\n')
 }
 
 type decisionDump struct {
@@ -107,7 +66,7 @@ func TestGoldenContractViolation(t *testing.T) {
 	guard := strategy.NewContractGuard(badStrategy{}, nil)
 
 	decision := guard.Advance(market.Candle{})
-	checkGolden(t, "recommendations/CONTRACT_VIOLATION.json", marshalJSON(t, dumpDecision(decision)))
+	fixtures.CheckGolden(t, "recommendations/CONTRACT_VIOLATION.json", fixtures.MarshalGolden(t, dumpDecision(decision)))
 }
 
 func TestGoldenDeterministicID(t *testing.T) {
@@ -119,7 +78,7 @@ func TestGoldenDeterministicID(t *testing.T) {
 		"otherSalt":      strategy.DeterministicIDForTest("candle-event-fixed", "acc-golden", "strat-golden", "other"),
 		"otherEventID":   strategy.DeterministicIDForTest("candle-event-other", "acc-golden", "strat-golden", "event"),
 	}
-	checkGolden(t, "deterministic-ids.json", marshalJSON(t, ids))
+	fixtures.CheckGolden(t, "deterministic-ids.json", fixtures.MarshalGolden(t, ids))
 }
 
 func goldenWireEnvelope() strategy.WireEnvelopeForTest {

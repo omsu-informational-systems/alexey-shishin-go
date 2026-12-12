@@ -14,6 +14,7 @@ import (
 	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/market/internal/candleevents"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/broker"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/broker/brokertest"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/events/eventstest"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/health"
 )
@@ -25,62 +26,6 @@ const (
 	expectedSuffix   = "candles"
 	expectedReaderID = "candle-reader"
 )
-
-type fakeConsumer struct {
-	mu      sync.Mutex
-	queue   []broker.Message
-	commits int
-}
-
-func (c *fakeConsumer) Fetch(ctx context.Context) (broker.Message, error) {
-	c.mu.Lock()
-
-	if len(c.queue) > 0 {
-		msg := c.queue[0]
-		c.queue = c.queue[1:]
-
-		c.mu.Unlock()
-
-		return msg, nil
-	}
-
-	c.mu.Unlock()
-
-	<-ctx.Done()
-
-	return broker.Message{}, ctx.Err()
-}
-
-func (c *fakeConsumer) Commit(context.Context, broker.Message) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	c.commits++
-
-	return nil
-}
-
-func (*fakeConsumer) Prime(context.Context) (broker.Message, bool) { return broker.Message{}, false }
-
-func (*fakeConsumer) Ready() bool { return true }
-
-func (*fakeConsumer) Close() error { return nil }
-
-type fakeOpener struct {
-	mu       sync.Mutex
-	specs    []broker.ConsumerSpec
-	consumer broker.Consumer
-	err      error
-}
-
-func (o *fakeOpener) OpenConsumer(_ context.Context, spec broker.ConsumerSpec) (broker.Consumer, error) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-
-	o.specs = append(o.specs, spec)
-
-	return o.consumer, o.err
-}
 
 type fatalCall struct {
 	message string
@@ -136,7 +81,7 @@ func candleMessage(t *testing.T) broker.Message {
 	return broker.NewMessage(candleTopic, []byte("SBER"), raw)
 }
 
-func newModule(opener *fakeOpener, fatal *fatalRecorder, logs *bytes.Buffer) *market.Module {
+func newModule(opener *brokertest.Opener, fatal *fatalRecorder, logs *bytes.Buffer) *market.Module {
 	return market.New(market.Config{CandleTopic: candleTopic}, market.Deps{
 		Logger: slog.New(slog.NewJSONHandler(logs, nil)),
 		Opener: opener,
@@ -169,7 +114,7 @@ func awaitDone(t *testing.T, done <-chan struct{}) {
 func TestRunOpensTheCandleConsumerWithTopicGroupSuffixAndFirstOffset(t *testing.T) {
 	t.Parallel()
 
-	opener := &fakeOpener{consumer: &fakeConsumer{}}
+	opener := &brokertest.Opener{Consumer: &brokertest.Consumer{BlockWhenEmpty: true}}
 	module := newModule(opener, &fatalRecorder{}, &bytes.Buffer{})
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -178,11 +123,11 @@ func TestRunOpensTheCandleConsumerWithTopicGroupSuffixAndFirstOffset(t *testing.
 	cancel()
 	awaitDone(t, done)
 
-	if len(opener.specs) != 1 {
-		t.Fatalf("expected one consumer to be opened, got %d", len(opener.specs))
+	if len(opener.Specs()) != 1 {
+		t.Fatalf("expected one consumer to be opened, got %d", len(opener.Specs()))
 	}
 
-	spec := opener.specs[0]
+	spec := opener.Specs()[0]
 
 	if spec.Topic != candleTopic {
 		t.Errorf("topic = %q, want %q", spec.Topic, candleTopic)
@@ -209,7 +154,7 @@ func TestRunOpensTheCandleConsumerWithTopicGroupSuffixAndFirstOffset(t *testing.
 func TestHealthCheckersExposeTheCandleReader(t *testing.T) {
 	t.Parallel()
 
-	module := newModule(&fakeOpener{}, &fatalRecorder{}, &bytes.Buffer{})
+	module := newModule(&brokertest.Opener{}, &fatalRecorder{}, &bytes.Buffer{})
 
 	checkers := module.HealthCheckers()
 	if len(checkers) != 1 || checkers[0].Name() != expectedReaderID {
@@ -226,7 +171,7 @@ func TestRunFeedsStatsThenExternalHandlersThenTheLogHandler(t *testing.T) {
 
 	var logs bytes.Buffer
 
-	opener := &fakeOpener{consumer: &fakeConsumer{queue: []broker.Message{candleMessage(t)}}}
+	opener := &brokertest.Opener{Consumer: &brokertest.Consumer{Queue: []broker.Message{candleMessage(t)}, BlockWhenEmpty: true}}
 	module := newModule(opener, &fatalRecorder{}, &logs)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -270,7 +215,7 @@ func TestRunReturnsQuietlyWhenTheBrokerClientIsClosed(t *testing.T) {
 	var logs bytes.Buffer
 
 	fatal := &fatalRecorder{}
-	module := newModule(&fakeOpener{err: broker.ErrClosed}, fatal, &logs)
+	module := newModule(&brokertest.Opener{Err: broker.ErrClosed}, fatal, &logs)
 
 	awaitDone(t, runAsync(context.Background(), module))
 
@@ -288,7 +233,7 @@ func TestRunReportsFatalWhenTheReaderSetupFails(t *testing.T) {
 
 	setupErr := errors.New("topic missing")
 	fatal := &fatalRecorder{}
-	module := newModule(&fakeOpener{err: setupErr}, fatal, &bytes.Buffer{})
+	module := newModule(&brokertest.Opener{Err: setupErr}, fatal, &bytes.Buffer{})
 
 	awaitDone(t, runAsync(context.Background(), module))
 
@@ -302,7 +247,7 @@ func TestRunStaysSilentWhenTheReaderSetupFailsDuringShutdown(t *testing.T) {
 	t.Parallel()
 
 	fatal := &fatalRecorder{}
-	module := newModule(&fakeOpener{err: context.Canceled}, fatal, &bytes.Buffer{})
+	module := newModule(&brokertest.Opener{Err: context.Canceled}, fatal, &bytes.Buffer{})
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -318,7 +263,7 @@ func TestRunReportsFatalWhenNoConsumerIsReturned(t *testing.T) {
 	t.Parallel()
 
 	fatal := &fatalRecorder{}
-	module := newModule(&fakeOpener{}, fatal, &bytes.Buffer{})
+	module := newModule(&brokertest.Opener{}, fatal, &bytes.Buffer{})
 
 	awaitDone(t, runAsync(context.Background(), module))
 

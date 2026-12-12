@@ -3,6 +3,7 @@ package candles_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -111,12 +112,6 @@ func candleMessage(t *testing.T, runID, ticker string, seq int64) market.CandleC
 	candle := markettest.Candle().WithRunID(runID).WithTicker(ticker).WithSequenceNumber(seq).Build()
 
 	return market.NewCandleClosed("event-1", "corr-1", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), candle)
-}
-
-func decodeCandleClosed(t *testing.T, cc market.CandleClosed) market.CandleClosed {
-	t.Helper()
-
-	return cc
 }
 
 func decodedDelivery(t *testing.T, source *fakeSource, runID, ticker string, seq int64) candles.Delivery {
@@ -257,7 +252,7 @@ func TestHandleRunsAllHandlersInOrderBeforeCommit(t *testing.T) {
 	}
 
 	want := []string{"first", "second", "commit"}
-	if got := log.snapshot(); !equal(got, want) {
+	if got := log.snapshot(); !slices.Equal(got, want) {
 		t.Fatalf("expected call order %v, got %v", want, got)
 	}
 }
@@ -279,7 +274,7 @@ func TestHandleDoesNotCommitAndStopsWhenHandlerFails(t *testing.T) {
 	}
 
 	want := []string{"first", "failing"}
-	if got := log.snapshot(); !equal(got, want) {
+	if got := log.snapshot(); !slices.Equal(got, want) {
 		t.Fatalf("expected %v and no commit, got %v", want, got)
 	}
 }
@@ -325,18 +320,4 @@ func TestRunRecoversFromTransientFetchErrorAndProcessesQueuedCandle(t *testing.T
 
 	cancel()
 	<-done
-}
-
-func equal(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-
-	return true
 }

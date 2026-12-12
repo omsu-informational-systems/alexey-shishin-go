@@ -37,7 +37,7 @@ func TestParamsStringNeverContainsPassword(t *testing.T) {
 
 	params := testParams()
 
-	for _, rendered := range []string{params.String(), params.String(), params.String(), fmt.Sprintf("%+v", params), params.String()} {
+	for _, rendered := range []string{params.String(), fmt.Sprintf("%+v", params)} {
 		if strings.Contains(rendered, params.Password) {
 			t.Fatalf("rendered params leaked the password: %q", rendered)
 		}

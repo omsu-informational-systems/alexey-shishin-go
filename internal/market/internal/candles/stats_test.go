@@ -15,7 +15,7 @@ func TestStatsSeparatesStateByRunIDAndTicker(t *testing.T) {
 	for _, msg := range []struct {
 		run, ticker string
 	}{{"run-1", "SBER"}, {"run-1", "GAZP"}, {"run-2", "SBER"}} {
-		cc := decodeCandleClosed(t, candleMessage(t, msg.run, msg.ticker, 1))
+		cc := candleMessage(t, msg.run, msg.ticker, 1)
 		if err := stats.HandleCandle(context.Background(), cc); err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -39,7 +39,7 @@ func TestStatsLastProcessedSequenceNumberTracksMostRecentCandle(t *testing.T) {
 		t.Fatalf("expected nil before any candle processed, got %v", *seq)
 	}
 
-	cc := decodeCandleClosed(t, candleMessage(t, "run-1", "SBER", 7))
+	cc := candleMessage(t, "run-1", "SBER", 7)
 	if err := stats.HandleCandle(context.Background(), cc); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -72,7 +72,7 @@ func TestStatsRestoreDoesNotOverwriteAlreadyObservedSequenceNumber(t *testing.T)
 
 	stats := candles.NewStats()
 
-	cc := decodeCandleClosed(t, candleMessage(t, "run-1", "SBER", 7))
+	cc := candleMessage(t, "run-1", "SBER", 7)
 	if err := stats.HandleCandle(context.Background(), cc); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -91,7 +91,7 @@ func TestStatsCandleAfterRestoreReplacesRestoredSequenceNumber(t *testing.T) {
 	stats := candles.NewStats()
 	stats.RestoreLastProcessedSequenceNumber(42)
 
-	cc := decodeCandleClosed(t, candleMessage(t, "run-1", "SBER", 43))
+	cc := candleMessage(t, "run-1", "SBER", 43)
 	if err := stats.HandleCandle(context.Background(), cc); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
