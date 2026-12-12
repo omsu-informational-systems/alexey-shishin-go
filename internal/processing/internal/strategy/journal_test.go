@@ -298,7 +298,7 @@ func TestHandlerWithoutJournalKeepsParentContextForProduce(t *testing.T) {
 
 	cc := strategy.LoadCandleFixtureForTest(t)
 	pub := &strategy.FakePublisherForTest{}
-	h := &strategy.Handler{Strategy: strategy.HoldStrategy{}, Publisher: pub, Identity: strategy.TestIdentityForTest(), Topic: "t"}
+	h := &strategy.Handler{Strategy: strategy.HoldStrategyForTest{}, Publisher: pub, Identity: strategy.TestIdentityForTest(), Topic: "t"}
 	ctx := context.WithValue(context.Background(), parentContextMarkerKey{}, "marker")
 
 	if err := h.HandleCandle(ctx, cc); err != nil {
@@ -316,7 +316,7 @@ func TestHandlerWithoutJournalOnlyProduces(t *testing.T) {
 	cc := strategy.LoadCandleFixtureForTest(t)
 	log := &strategy.CallLogForTest{}
 	pub := &strategy.FakePublisherForTest{Log: log}
-	h := &strategy.Handler{Strategy: strategy.HoldStrategy{}, Publisher: pub, Identity: strategy.TestIdentityForTest(), Topic: "t"}
+	h := &strategy.Handler{Strategy: strategy.HoldStrategyForTest{}, Publisher: pub, Identity: strategy.TestIdentityForTest(), Topic: "t"}
 
 	if err := h.HandleCandle(context.Background(), cc); err != nil {
 		t.Fatalf("unexpected error: %v", err)

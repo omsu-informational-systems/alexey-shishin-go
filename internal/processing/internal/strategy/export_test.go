@@ -223,6 +223,17 @@ func (f *FakeCandleHandlerForTest) HandleCandle(_ context.Context, cc market.Can
 	return f.Err
 }
 
+type HoldStrategyForTest struct{}
+
+func (HoldStrategyForTest) Advance(market.Candle) Decision {
+	d, err := NewHold(DataQualityOK, "hold for test", "", Diagnostics{})
+	if err != nil {
+		panic(err)
+	}
+
+	return d
+}
+
 type FixedDecisionStrategyForTest struct {
 	Decision Decision
 }
