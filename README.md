@@ -75,30 +75,6 @@
 | `STRATEGY_NAME`              | Имя стратегии                                                                                     | — (обязательна)                       |
 | `DESCRIPTION`                | Необязательное описание в запросе регистрации                                                     | \`\` (пусто)                          |
 
-
-Нераспознанное значение переменной — ошибка на старте с её именем. Недопустимое
-сочетание параметров стратегии (например, `VWAP_MIN_CANDLES` больше `VWAP_WINDOW`)
-останавливает сервис с сообщением, которое называет параметр. Без `POSTGRES_DB`,
-`POSTGRES_USER`, `POSTGRES_PASSWORD` не стартует ни сервис, ни `docker compose`.
-
-Пример (имена переменных без секретных значений) — в `.env.example`. Секреты
-в Git не хранятся.
-
-## Версия сервиса
-
-`SERVICE_VERSION` — строгий SemVer 2.0.0: `MAJOR.MINOR.PATCH` и необязательные
-`-prerelease` и `+build`, без ведущего `v`. Пробелы по краям отбрасываются, пустое или
-не заданное значение даёт `0.1.0`. Допустимы `1.2.3`, `1.2.3-rc.1`, `1.2.3+build.5`;
-недопустимы `v1.2.3`, `1.2`, `01.2.3`, `1.2.3-`, `latest`.
-
-С недопустимым значением сервис не стартует: в журнале запись «config load failed» с
-именем `SERVICE_VERSION` и самим значением, процесс выходит с кодом 1. В compose с
-`restart: unless-stopped` это рестарт-цикл, пока значение в `.env` не исправлено.
-
-Git-тег вида `vX.Y.Z` нужно обрезать до `X.Y.Z` до передачи в `SERVICE_VERSION` или в
-`--build-arg SERVICE_VERSION` при сборке образа: префикс `v` не принимается. Версия
-попадает в поле `version` ответа `/health` и в `metadata.appVersion` heartbeat.
-
 ## Сборка и запуск без IDE
 
 Сначала подготовьте переменные окружения — без них сервис завершится на старте:
@@ -114,19 +90,6 @@ cp .env.example .env
 
 ```bash
 docker compose up -d --build
-```
-
-Остановка (graceful shutdown по SIGTERM, `stop_grace_period: 30s`), БД
-сохраняется в томе `pgdata`:
-
-```bash
-docker compose down
-```
-
-Остановка со сбросом БД (том `pgdata` удаляется):
-
-```bash
-docker compose down -v
 ```
 
 ## Проверка состояния
@@ -165,87 +128,6 @@ curl -i localhost:8080/health
 
 `/health` доступен без заголовка Authorization.
 
-## Проверка исходящей рекомендации
-
-Перед отправкой в `strategy.recommendation.created` каждая рекомендация проходит
-проверку формата сообщения платформы (`internal/processing/internal/messaging`): тип события, версия схемы,
-связь с исходной свечой, совпадение `producer`, `accountId`, `strategyId` и `groupId` с
-регистрацией, допустимые `signal`, `confidence`, `suggestedQuantity` и `dataQuality`,
-непустые обязательные поля, `metadata` как объект. Сообщение, не прошедшее проверку, не
-отправляется и не повторяется: в журнале ошибка «recommendation publish failed», позиция
-чтения свечи не фиксируется, а строка в таблице `recommendations` остаётся
-неопубликованной (`published_at IS NULL`, риск `R-29` в
-[docs/requirements.md](docs/requirements.md)). Текст ошибки называет только поля и
-правила, без значений: `secretKey` в журнал не попадает.
-
-## Результаты рекомендаций
-
-Сервис читает `strategy.recommendation.result` (`TOPIC_RECOMMENDATION_RESULT`) отдельной
-группой `<KAFKA_GROUP_ID>.recommendation-results`. Тема общая для всех студентов
-(около 152 877 сообщений на замере 2026-12-07), поэтому чтение начинается с конца темы,
-историю сервис не читает; позиция фиксируется пакетно, раз в 2 с.
-
-Результат со своими `accountId` и `strategyId` попадает в журнал записью
-«recommendation result received»: `eventId`, `causationId`, `recommendationId`,
-`sourceEventId`, `runId`, `ticker`, `sequenceNumber`, `recommendationStatus`,
-`statusReason`, `accountSignal`, при наличии `accountExecution` — `executionStatus`,
-`executionSide`, `executionQuantity`, а также счётчики `accepted` и `notAccepted` с
-начала процесса (в памяти, при перезапуске обнуляются). `recommendationStatus` — открытое
-значение: гарантирован только `ACCEPTED`, всё остальное идёт в `notAccepted`. Чужие и неразобранные результаты
-пропускаются без записи. Неразобранные, нераспознанные и не прошедшие проверку
-результаты дополнительно считаются в `Skipped` (`Tally()`, в памяти, при перезапуске
-обнуляется), в журнал этот счётчик не пишется. Состояние стратегии результаты не меняют,
-в БД не сохраняются.
-
-Компонента в `/health` у читателя результатов нет, heartbeat не менялся: сбой чтения
-виден только в журнале. Пока тема недоступна, при старте повторяется предупреждение
-«kafka topic check failed, retrying» (читатель ждёт тему без ограничения по числу
-попыток и стартует, когда она появилась); после старта сбой чтения даёт предупреждение
-«recommendation result fetch failed, retrying». Позиция фиксируется пакетно, поэтому
-сбой commit виден как предупреждение «kafka client error» с `role=consumer`. Свечи,
-регистрация и heartbeat от читателя не зависят.
-
-## Состояние и восстановление
-
-В PostgreSQL хранятся свечи, рекомендации, конверт и состояние серий `run_id` + `ticker`.
-Схему создают только миграции из `internal/processing/internal/postgres/migrations/`, они применяются при каждом старте.
-
-Свеча обрабатывается так: проверка по `eventId` → решение стратегии → одна транзакция
-(свеча, состояние, рекомендация) → публикация → `published_at`. 
-
-Повторно доставленная свеча второй рекомендации не создаёт. 
-
-При старте, до регистрации, сервис восстанавливает все серии и последний `sequenceNumber`. Подробности и ограничения — в разделе [«Хранилище состояния»](docs/project-description.md#хранилище-состояния) проектного документа.
-
-Проверка перезапуска посреди прогона:
-
-```bash
-docker compose restart service
-docker compose logs service | grep 'strategy state restored'
-```
-
-В строке `strategy state restored` поле `series` больше 0, а `metadata.windowSize`
-следующей рекомендации продолжает прежний счёт, а не начинается с 1. Аварийный
-перезапуск: `docker compose kill -s SIGKILL service`, затем `docker compose up -d service`.
-
-Проверка целостности в `psql`:
-
-```bash
-docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
-```
-
-```sql
-select source_event_id, count(*) from recommendations group by source_event_id having count(*) > 1;
-select count(*) as orphans from recommendations r left join candles c using (source_event_id) where c.source_event_id is null;
-select count(*) as unpublished from recommendations where published_at is null;
-```
-
-Ожидается: дублей нет, `orphans` равно 0, `unpublished` равно 0 (кроме случаев из
-[«Сброса состояния»](docs/requirements.md#сброс-состояния) и рисков `R-23`, `R-24`, `R-29`).
-
-Сброс состояния: `docker compose down -v` удаляет том `pgdata` целиком; точечный сброс
-по `run_id` описан в [«Сбросе состояния»](docs/requirements.md#сброс-состояния).
-
 ## Тесты
 
 ```bash
@@ -264,12 +146,6 @@ docker run --rm -d --name vwap-it-pg -e POSTGRES_PASSWORD=test -p 127.0.0.1:5543
 POSTGRES_TEST_DSN='postgres://postgres:test@127.0.0.1:55432/postgres?sslmode=disable' go test -v -count=1 ./internal/processing/...
 docker stop vwap-it-pg
 ```
-
-CI на каждый push в `main` и каждый pull request гоняет две job'а:
-- **lint**:`golangci-lint fmt --diff` и `golangci-lint run`, версия `v2.15.0`
-- **test**:`go build`, `go vet`, `go test -race`. 
-
-В **test** поднимается service-контейнер `postgres:17-alpine`.
 
 ## Схемы
 
