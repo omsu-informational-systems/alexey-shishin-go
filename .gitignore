@@ -15,6 +15,7 @@ swarm-report/
 *.test
 *.out
 *.prof
+*.pprof
 coverage.*
 
 *.log
@@ -22,3 +23,8 @@ coverage.*
 .idea/
 .vscode/
 *.swp
+*.swo
+*~
+
+go.work
+go.work.sum

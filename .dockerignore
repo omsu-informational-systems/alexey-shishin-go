@@ -8,6 +8,7 @@ Dockerfile
 .env
 .env.*
 CLAUDE.md
+AGENTS.md
 README.md
 docs
 swarm-report
@@ -22,3 +23,10 @@ docker-compose.yaml
 .vscode
 coverage.*
 *.out
+**/testdata
+*.test
+*.prof
+*.pprof
+*.log
+go.work
+go.work.sum
