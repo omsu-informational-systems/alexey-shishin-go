@@ -25,79 +25,29 @@ func TestParamsValidateAcceptsDefaults(t *testing.T) {
 	}
 }
 
-func TestParamsValidateRejectsWindowBelow2(t *testing.T) {
+func TestParamsValidateRejectsEachBrokenRule(t *testing.T) {
 	t.Parallel()
 
-	p := validParams()
-
-	p.Window = 1
-	if err := p.Validate(); err == nil {
-		t.Fatalf("expected an error for Window < 2")
+	cases := map[string]func(*vwap.Params){
+		"window below 2":                 func(p *vwap.Params) { p.Window = 1 },
+		"min candles below 2":            func(p *vwap.Params) { p.MinCandles = 1 },
+		"min candles above window":       func(p *vwap.Params) { p.MinCandles = p.Window + 1 },
+		"non-positive entry deviation":   func(p *vwap.Params) { p.EntryDeviation = 0 },
+		"negative exit deviation":        func(p *vwap.Params) { p.ExitDeviation = -0.001 },
+		"exit deviation not below entry": func(p *vwap.Params) { p.ExitDeviation = p.EntryDeviation },
+		"entry lots below 1":             func(p *vwap.Params) { p.EntryLots = 0 },
 	}
-}
 
-func TestParamsValidateRejectsMinCandlesBelow2(t *testing.T) {
-	t.Parallel()
+	for name, mutate := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	p := validParams()
+			params := validParams()
+			mutate(&params)
 
-	p.MinCandles = 1
-	if err := p.Validate(); err == nil {
-		t.Fatalf("expected an error for MinCandles < 2")
-	}
-}
-
-func TestParamsValidateRejectsMinCandlesAboveWindow(t *testing.T) {
-	t.Parallel()
-
-	p := validParams()
-
-	p.MinCandles = p.Window + 1
-	if err := p.Validate(); err == nil {
-		t.Fatalf("expected an error for MinCandles > Window")
-	}
-}
-
-func TestParamsValidateRejectsNonPositiveEntryDeviation(t *testing.T) {
-	t.Parallel()
-
-	p := validParams()
-
-	p.EntryDeviation = 0
-	if err := p.Validate(); err == nil {
-		t.Fatalf("expected an error for EntryDeviation <= 0")
-	}
-}
-
-func TestParamsValidateRejectsNegativeExitDeviation(t *testing.T) {
-	t.Parallel()
-
-	p := validParams()
-
-	p.ExitDeviation = -0.001
-	if err := p.Validate(); err == nil {
-		t.Fatalf("expected an error for negative ExitDeviation")
-	}
-}
-
-func TestParamsValidateRejectsExitDeviationGreaterOrEqualEntry(t *testing.T) {
-	t.Parallel()
-
-	p := validParams()
-
-	p.ExitDeviation = p.EntryDeviation
-	if err := p.Validate(); err == nil {
-		t.Fatalf("expected an error for ExitDeviation >= EntryDeviation")
-	}
-}
-
-func TestParamsValidateRejectsEntryLotsBelow1(t *testing.T) {
-	t.Parallel()
-
-	p := validParams()
-
-	p.EntryLots = 0
-	if err := p.Validate(); err == nil {
-		t.Fatalf("expected an error for EntryLots < 1")
+			if err := params.Validate(); err == nil {
+				t.Fatalf("expected an error for %s", name)
+			}
+		})
 	}
 }

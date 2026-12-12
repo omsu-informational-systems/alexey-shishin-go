@@ -210,49 +210,6 @@ func (p *FakePublisherForTest) Publish(ctx context.Context, topic, key string, r
 	return p.Err
 }
 
-const eventTypeRecommendationCreatedForTest = "strategy.recommendation.created"
-
-func EnvelopeOfRecommendationForTest(secretKey string, rec Recommendation) map[string]any {
-	decision := rec.Decision()
-	causationID := rec.CausationID()
-
-	return map[string]any{
-		"eventId":       rec.EventID(),
-		"eventType":     eventTypeRecommendationCreatedForTest,
-		"schemaVersion": "1.0",
-		"occurredAt":    rec.OccurredAt(),
-		"correlationId": rec.CorrelationID(),
-		"causationId":   causationID,
-		"producer":      rec.Producer(),
-		"payload": map[string]any{
-			"recommendationId":  rec.ID(),
-			"sourceEventId":     rec.SourceEventID(),
-			"runId":             rec.RunID(),
-			"sequenceNumber":    rec.SequenceNumber(),
-			"instrument":        rec.Ticker(),
-			"secretKey":         secretKey,
-			"strategyId":        rec.StrategyID(),
-			"accountId":         rec.AccountID(),
-			"groupId":           rec.GroupID(),
-			"signal":            string(decision.Signal()),
-			"confidence":        decision.Confidence(),
-			"suggestedQuantity": decision.SuggestedQuantity(),
-			"dataQuality":       string(decision.DataQuality()),
-			"reason":            decision.Reason(),
-			"processingTimeMs":  rec.ProcessingTime().Milliseconds(),
-			"metadata":          metadataOrEmptyForTest(decision.Metadata()),
-		},
-	}
-}
-
-func metadataOrEmptyForTest(metadata map[string]any) map[string]any {
-	if metadata == nil {
-		return map[string]any{}
-	}
-
-	return metadata
-}
-
 type FakeCandleHandlerForTest struct {
 	Calls            int
 	LastCandleClosed market.CandleClosed
@@ -365,24 +322,4 @@ func NewJournalFixtureForTest() JournalFixtureForTest {
 	}
 
 	return JournalFixtureForTest{Handler: handler, Journal: journal, Pub: pub, Strategy: strat, Log: log, Logs: logs}
-}
-
-func NoJournalPriorForTest(ctx context.Context, cc market.CandleClosed) (Prior, error) {
-	return noJournal{}.Prior(ctx, cc)
-}
-
-func NoJournalRecordForTest(ctx context.Context, cc market.CandleClosed, rec Recommendation) error {
-	return noJournal{}.Record(ctx, cc, rec)
-}
-
-func NoJournalMarkPublishedForTest(ctx context.Context, eventID string) error {
-	return noJournal{}.MarkPublished(ctx, eventID)
-}
-
-func NoJournalSegmentContextForTest(ctx context.Context) (context.Context, context.CancelFunc) {
-	return noJournal{}.segmentContext(ctx)
-}
-
-func DurableJournalSegmentContextForTest(ctx context.Context) (context.Context, context.CancelFunc) {
-	return durableJournal{}.segmentContext(ctx)
 }

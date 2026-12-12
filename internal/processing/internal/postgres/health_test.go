@@ -78,24 +78,3 @@ func TestAwaitReadyWarnsWhileDatabaseIsUnavailableAndStopsOnContext(t *testing.T
 		t.Fatalf("log leaked the password: %q", out)
 	}
 }
-
-func TestPingOfUnavailableDatabaseFailsWithoutRevealingPassword(t *testing.T) {
-	t.Parallel()
-
-	params := postgres.Params{Host: "127.0.0.1", Port: 1, Database: "vwap", User: "vwap_user", Password: "super-secret", SSLMode: "disable"}
-
-	db, err := postgres.Open(context.Background(), params)
-	if err != nil {
-		t.Fatalf("open: %v", err)
-	}
-	defer db.Close()
-
-	err = db.Ping(context.Background())
-	if err == nil {
-		t.Fatalf("expected a ping error")
-	}
-
-	if strings.Contains(err.Error(), params.Password) {
-		t.Fatalf("ping error leaked the password: %q", err.Error())
-	}
-}

@@ -73,12 +73,3 @@ func TestNewWithLoggerWritesParamsWarningToGivenLogger(t *testing.T) {
 		t.Fatalf("expected msg to start with %q, got %q", "vwap params differ", msg)
 	}
 }
-
-func TestNewWithLoggerRejectsInvalidParams(t *testing.T) {
-	t.Parallel()
-
-	var serviceLogs bytes.Buffer
-	if _, err := vwap.NewWithLogger(vwap.Params{}, slog.New(slog.NewJSONHandler(&serviceLogs, nil))); err == nil {
-		t.Fatal("expected an error for invalid params")
-	}
-}

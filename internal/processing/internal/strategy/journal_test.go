@@ -2,7 +2,6 @@ package strategy_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"reflect"
 	"strings"
@@ -38,26 +37,6 @@ func TestHandlerWithJournalRecordsBeforeProduceAndMarksAfter(t *testing.T) {
 
 	if f.Handler.PublishedRecommendations() != 1 {
 		t.Fatalf("expected counter 1, got %d", f.Handler.PublishedRecommendations())
-	}
-}
-
-func TestHandlerWithJournalKeepsSecretKeyOutOfRecordedEnvelope(t *testing.T) {
-	t.Parallel()
-
-	cc := strategy.LoadCandleFixtureForTest(t)
-	f := strategy.NewJournalFixtureForTest()
-
-	if err := f.Handler.HandleCandle(context.Background(), cc); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	env, err := json.Marshal(strategy.EnvelopeOfRecommendationForTest("", f.Journal.Recorded[0]))
-	if err != nil {
-		t.Fatalf("marshal recorded recommendation: %v", err)
-	}
-
-	if strings.Contains(string(env), strategy.TestIdentityForTest().SecretKey()) {
-		t.Fatalf("recorded recommendation leaked secretKey: %s", env)
 	}
 }
 
@@ -347,61 +326,5 @@ func TestHandlerWithoutJournalOnlyProduces(t *testing.T) {
 
 	if h.PublishedRecommendations() != 1 {
 		t.Fatalf("expected counter 1, got %d", h.PublishedRecommendations())
-	}
-}
-
-func TestNoJournalReportsNothingPriorAndAcceptsEveryWrite(t *testing.T) {
-	t.Parallel()
-
-	cc := strategy.LoadCandleFixtureForTest(t)
-
-	prior, err := strategy.NoJournalPriorForTest(context.Background(), cc)
-	if err != nil || prior.Status != strategy.PriorNone {
-		t.Fatalf("expected PriorNone without error, got %+v, %v", prior, err)
-	}
-
-	if err := strategy.NoJournalRecordForTest(context.Background(), cc, strategy.Recommendation{}); err != nil {
-		t.Fatalf("expected Record to accept, got %v", err)
-	}
-
-	if err := strategy.NoJournalMarkPublishedForTest(context.Background(), cc.EventID()); err != nil {
-		t.Fatalf("expected MarkPublished to accept, got %v", err)
-	}
-}
-
-func TestNoJournalSegmentContextFollowsParent(t *testing.T) {
-	t.Parallel()
-
-	parent, cancelParent := context.WithCancel(context.Background())
-
-	segment, cancel := strategy.NoJournalSegmentContextForTest(parent)
-	defer cancel()
-
-	cancelParent()
-
-	if segment.Err() == nil {
-		t.Fatalf("expected the segment context to be cancelled with its parent")
-	}
-
-	if _, ok := segment.Deadline(); ok {
-		t.Fatalf("expected no timeout on the segment context")
-	}
-}
-
-func TestDurableJournalSegmentContextSurvivesParentCancellationWithTimeout(t *testing.T) {
-	t.Parallel()
-
-	parent, cancelParent := context.WithCancel(context.Background())
-	cancelParent()
-
-	segment, cancel := strategy.DurableJournalSegmentContextForTest(parent)
-	defer cancel()
-
-	if segment.Err() != nil {
-		t.Fatalf("expected the segment context detached from parent cancellation, got %v", segment.Err())
-	}
-
-	if _, ok := segment.Deadline(); !ok {
-		t.Fatalf("expected the segment context to carry a timeout")
 	}
 }

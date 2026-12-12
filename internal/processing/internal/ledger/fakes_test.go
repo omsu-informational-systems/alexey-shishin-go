@@ -163,9 +163,8 @@ func (s *fakeStore) LastProcessedSequenceNumber(context.Context) (ledger.Sequenc
 }
 
 type recordingPublisher struct {
-	events   []strategy.Recommendation
-	err      error
-	identity identity.Identity
+	events []strategy.Recommendation
+	err    error
 }
 
 func (p *recordingPublisher) Publish(_ context.Context, _, _ string, recommendation strategy.Recommendation) error {
@@ -187,7 +186,6 @@ type publishedRecommendationFields struct {
 	StrategyID        string
 	AccountID         string
 	GroupID           string
-	SecretKey         string
 	Signal            string
 	Confidence        float64
 	SuggestedQuantity int
@@ -215,7 +213,6 @@ func (p *recordingPublisher) last(t *testing.T) publishedRecommendationFields {
 		StrategyID:        rec.StrategyID(),
 		AccountID:         rec.AccountID(),
 		GroupID:           rec.GroupID(),
-		SecretKey:         p.identity.SecretKey(),
 		Signal:            string(decision.Signal()),
 		Confidence:        decision.Confidence(),
 		SuggestedQuantity: decision.SuggestedQuantity(),
@@ -305,7 +302,7 @@ func newPipeline(t *testing.T) *pipeline {
 	logs := &bytes.Buffer{}
 	logger := slog.New(slog.NewTextHandler(logs, nil))
 	sync := ledger.NewSeriesSync(reversion, store, logger)
-	publisher := &recordingPublisher{identity: testIdentity()}
+	publisher := &recordingPublisher{}
 	handler := &strategy.Handler{
 		Strategy:  reversion,
 		Publisher: publisher,

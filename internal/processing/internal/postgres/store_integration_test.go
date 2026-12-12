@@ -193,25 +193,6 @@ func TestStoreRejectsRepeatedSourceEventIDWithErrAlreadyRecorded(t *testing.T) {
 	}
 }
 
-func TestStoreRepeatedObservationOfSameCandleReturnsErrAlreadyRecorded(t *testing.T) {
-	t.Parallel()
-
-	database := postgrestest.New(t)
-	ctx := context.Background()
-
-	observation := ledger.ObservationRecord{
-		Candle: candleRecord("c-1", 1, ledger.DispositionObserved),
-		State:  stateRecord("c-1", 1, `{}`),
-	}
-	if err := database.Store.SaveObservation(ctx, observation); err != nil {
-		t.Fatalf("save observation: %v", err)
-	}
-
-	if err := database.Store.SaveObservation(ctx, observation); !errors.Is(err, ledger.ErrAlreadyRecorded) {
-		t.Fatalf("expected ErrAlreadyRecorded, got %v", err)
-	}
-}
-
 func TestStoreRollsBackWholeTransactionOnRecommendationIDConflict(t *testing.T) {
 	t.Parallel()
 

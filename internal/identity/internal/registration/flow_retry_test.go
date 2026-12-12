@@ -179,14 +179,17 @@ func TestFlowKeepsRetryingUntilContextIsDone(t *testing.T) {
 	}
 }
 
-func TestFlowDoesNotRetryOnRejected(t *testing.T) {
+func TestFlowRejectedResultMarksHealthDownAndIsNotRetried(t *testing.T) {
 	t.Parallel()
 
 	logs := &lockedBuffer{}
 	consumer := newBlockingConsumer(0)
 	producer := &fakeProducer{}
+
+	var rejection registration.Reply
+
 	producer.publishFn = func(_, _, eventID string, _ registration.RegistrationRequest) error {
-		replyTo(consumer, eventID, registration.StatusRejected, "duplicate accountId")
+		rejection = replyTo(consumer, eventID, registration.StatusRejected, "duplicate accountId")
 
 		return nil
 	}
@@ -218,6 +221,8 @@ func TestFlowDoesNotRetryOnRejected(t *testing.T) {
 	if status != health.StatusDOWN || details != "duplicate accountId" {
 		t.Fatalf("expected health DOWN with the reason, got %s %q", status, details)
 	}
+
+	assertOnlyCommitted(t, consumer, rejection)
 }
 
 func TestFlowLogsSentRequestWithoutSecretKey(t *testing.T) {

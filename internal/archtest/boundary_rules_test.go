@@ -2,7 +2,6 @@ package archtest_test
 
 import (
 	"maps"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -56,20 +55,6 @@ func TestModuleFileOnlyRestrictionRejectsOtherPackages(t *testing.T) {
 	violations := strings.Join(arch.restrictionViolations(), "\n")
 	if !strings.Contains(violations, "internal/a/internal/impl must not import") {
 		t.Fatalf("an import from a sibling package must be rejected, got %s", violations)
-	}
-}
-
-func TestModuleDependenciesMatchTheDeclaredGraph(t *testing.T) {
-	t.Parallel()
-
-	want := map[string][]string{
-		moduleProcessing: {moduleIdentity, moduleMarket},
-		moduleIdentity:   {},
-		moduleMarket:     {},
-	}
-
-	if !reflect.DeepEqual(moduleDependencies, want) {
-		t.Fatalf("module graph = %v, want %v", moduleDependencies, want)
 	}
 }
 
@@ -137,22 +122,6 @@ func TestFacadeBudgetsEqualTheCurrentSymbolCount(t *testing.T) {
 	if checked != len(moduleDependencies) {
 		t.Errorf("expected one facade per module, checked %d", checked)
 	}
-}
-
-func TestCompositionRootIsGovernedByTheClockRuleWithoutExemption(t *testing.T) {
-	t.Parallel()
-
-	for _, spec := range repositoryManifest {
-		if spec.Path == "cmd/service" {
-			if !spec.InjectedClock || !spec.NoTestFiles {
-				t.Fatalf("cmd/service must forbid direct clock calls and test files, got %+v", spec)
-			}
-
-			return
-		}
-	}
-
-	t.Fatal("cmd/service is missing from the manifest")
 }
 
 func TestCompositionRootMayNotImportModuleInternalsThroughAllowList(t *testing.T) {

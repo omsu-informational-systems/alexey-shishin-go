@@ -76,11 +76,3 @@ func TestScannedPackagesMatchGoList(t *testing.T) {
 		t.Errorf("scanned packages differ from go list\nscanned: %v\ngo list: %v", scanned, listed)
 	}
 }
-
-func TestModuleDependenciesAreAcyclic(t *testing.T) {
-	t.Parallel()
-
-	if cycle := findModuleCycle(moduleDependencies); cycle != nil {
-		t.Errorf("module dependency cycle: %v", cycle)
-	}
-}

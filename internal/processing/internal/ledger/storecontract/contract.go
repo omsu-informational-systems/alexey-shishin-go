@@ -40,10 +40,9 @@ type Store interface {
 }
 
 type Fixture struct {
-	Key                 market.SeriesKey
-	Decision            func(sourceEventID string, sequence int64) ledger.DecisionRecord
-	Observation         func(sourceEventID string, sequence int64) ledger.ObservationRecord
-	StateContainsMarker func(state ledger.StateRecord, sourceEventID string) bool
+	Key         market.SeriesKey
+	Decision    func(sourceEventID string, sequence int64) ledger.DecisionRecord
+	Observation func(sourceEventID string, sequence int64) ledger.ObservationRecord
 }
 
 const secondSequenceNumber = 2
@@ -86,7 +85,7 @@ func runDuplicateSaveDecisionReturnsErrAlreadyRecordedWithoutWriting(
 		t.Fatalf("load state: found=%v err=%v", found, err)
 	}
 
-	if !fixture.StateContainsMarker(state, "c-1") {
+	if state.LastSourceEventID != "c-1" || state.LastSequenceNumber != 1 {
 		t.Fatalf("expected the state of the first write to survive, got %+v", state)
 	}
 }

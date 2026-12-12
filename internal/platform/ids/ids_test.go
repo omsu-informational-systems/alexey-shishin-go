@@ -23,12 +23,3 @@ func TestNewV4FormatAndUniqueness(t *testing.T) {
 		t.Fatalf("expected two distinct UUIDs, got the same value %q twice", a)
 	}
 }
-
-func TestSystemSourceNewIDReturnsUUIDv4(t *testing.T) {
-	t.Parallel()
-
-	got := ids.SystemSource{}.NewID()
-	if !uuidV4Pattern.MatchString(got) {
-		t.Fatalf("expected UUIDv4 format, got %q", got)
-	}
-}

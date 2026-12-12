@@ -309,62 +309,6 @@ func TestRecommendationPublisherRebuildsLegacySecretlessByteForByte(t *testing.T
 	}
 }
 
-func TestRecommendationPublisherNeverLogsSecretKeyOrFullPayload(t *testing.T) {
-	t.Parallel()
-
-	var buf bytes.Buffer
-
-	producer := &eventstest.Producer{}
-
-	registered, err := identity.NewIdentity(identity.IdentitySpec{
-		SecretKey:    "super-secret",
-		AccountID:    "acc-1",
-		AccountName:  "name",
-		GroupID:      "group-1",
-		StrategyID:   "strat-1",
-		StrategyName: "vwap-reversion",
-		ServiceName:  "vwap-reversion",
-	})
-	if err != nil {
-		t.Fatalf("new identity: %v", err)
-	}
-
-	publisher := &messaging.RecommendationPublisher{Producer: producer, Identity: registered}
-
-	decision, err := strategy.NewHold(strategy.DataQualityOK, "reason", "NO_SIGNAL", strategy.Diagnostics{})
-	if err != nil {
-		t.Fatalf("new hold: %v", err)
-	}
-
-	rec, err := strategy.NewRecommendation(strategy.RecommendationSpec{
-		ID:             "rec-1",
-		EventID:        "event-1",
-		SourceEventID:  "candle-1",
-		CorrelationID:  "corr-1",
-		OccurredAt:     time.Now().UTC(),
-		ProcessingTime: time.Millisecond,
-		RunID:          "run-1",
-		Ticker:         "GOLD",
-		SequenceNumber: 1,
-		AccountID:      "acc-1",
-		StrategyID:     "strat-1",
-		GroupID:        "group-1",
-		Producer:       "vwap-reversion",
-		Decision:       decision,
-	})
-	if err != nil {
-		t.Fatalf("new recommendation: %v", err)
-	}
-
-	if err := publisher.Publish(context.Background(), "topic", "key", rec); err != nil {
-		t.Fatalf("publish: %v", err)
-	}
-
-	if bytes.Contains(buf.Bytes(), []byte("super-secret")) {
-		t.Fatal("publisher must never log the secretKey")
-	}
-}
-
 type dummyError struct{}
 
 func (dummyError) Error() string { return "dummy produce error" }

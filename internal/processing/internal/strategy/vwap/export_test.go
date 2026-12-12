@@ -7,7 +7,6 @@ import (
 
 	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/market/markettest"
-	"github.com/omsu-informational-systems/alexey-shishin/internal/processing/internal/strategy"
 )
 
 func buildCandle(runID, ticker string, seq int64, when time.Time, tradingDate, phase string, price float64, volume int64, isWarmup bool) market.Candle {
@@ -136,35 +135,10 @@ func NewTestReversionForTest(t *testing.T, p Params) *Reversion {
 	return newTestReversion(t, p)
 }
 
-type MemoSnapshotForTest struct {
-	Has        bool
-	CandleTime time.Time
-	Decision   strategy.Decision
-}
-
-func MemoOfForTest(t *testing.T, r *Reversion, runID, ticker string) MemoSnapshotForTest {
-	t.Helper()
-
-	s, ok := r.series[market.SeriesKey{RunID: runID, Ticker: ticker}]
-	if !ok {
-		t.Fatalf("expected an existing series for %s/%s", runID, ticker)
-	}
-
-	return MemoSnapshotForTest{Has: s.memo.has, CandleTime: s.memo.candleTime, Decision: s.memo.decision}
-}
-
 func StateKeyForTest() market.SeriesKey {
 	return market.SeriesKey{RunID: "run-1", Ticker: "SBER"}
 }
 
 func StateTestParamsForTest() Params {
 	return Params{Window: 3, MinCandles: 2, EntryDeviation: 0.05, ExitDeviation: 0.01, EntryLots: 1, AllowShort: true}
-}
-
-func (r *Reversion) AnySeriesRunIDForTest() string {
-	for key := range r.series {
-		return key.RunID
-	}
-
-	return ""
 }
