@@ -1,4 +1,4 @@
-FROM golang:1.26-alpine AS builder
+FROM golang:1.26.12-alpine AS builder
 
 ARG SERVICE_VERSION=0.1.0
 WORKDIR /src
