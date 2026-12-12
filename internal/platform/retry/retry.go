@@ -3,6 +3,8 @@ package retry
 import (
 	"context"
 	"time"
+
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/clock"
 )
 
 const (
@@ -35,10 +37,5 @@ func Backoff(attempt int, backoffMin, backoffMax time.Duration) time.Duration {
 }
 
 func SleepOrDone(ctx context.Context, d time.Duration) error {
-	select {
-	case <-time.After(d):
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
+	return clock.Sleep(ctx, clock.System(), d)
 }

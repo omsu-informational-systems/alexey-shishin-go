@@ -89,13 +89,7 @@ func (h *Heartbeat) idSourceOrDefault() idSource {
 		return h.IDs
 	}
 
-	return systemIDSource{}
-}
-
-type systemIDSource struct{}
-
-func (systemIDSource) NewID() string {
-	return ids.NewV4()
+	return ids.SystemSource{}
 }
 
 func (h *Heartbeat) Run(ctx context.Context) {
