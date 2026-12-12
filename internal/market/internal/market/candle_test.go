@@ -22,14 +22,6 @@ func validCandleParams() market.CandleParams {
 	}
 }
 
-func TestNewCandleAcceptsValidParams(t *testing.T) {
-	t.Parallel()
-
-	if _, err := market.NewCandle(validCandleParams()); err != nil {
-		t.Fatalf("expected valid candle, got %v", err)
-	}
-}
-
 func TestNewCandleRejectsEachInvalidFieldSeparately(t *testing.T) {
 	t.Parallel()
 
@@ -66,48 +58,27 @@ func TestNewCandleRejectsEachInvalidFieldSeparately(t *testing.T) {
 	}
 }
 
-func TestNewCandleAcceptsZeroSequenceNumberAndZeroVolume(t *testing.T) {
+func TestNewCandleAcceptsWhatItDoesNotValidate(t *testing.T) {
 	t.Parallel()
 
-	params := validCandleParams()
-	params.SequenceNumber = 0
-	params.Volume = 0
-
-	if _, err := market.NewCandle(params); err != nil {
-		t.Fatalf("expected zero sequenceNumber and zero volume to be valid, got %v", err)
+	cases := map[string]func(*market.CandleParams){
+		"valid params":                   func(*market.CandleParams) {},
+		"zero sequenceNumber and volume": func(p *market.CandleParams) { p.SequenceNumber, p.Volume = 0, 0 },
+		"non-numeric price":              func(p *market.CandleParams) { p.Close = "abc" },
+		"non-positive price":             func(p *market.CandleParams) { p.Close = "0" },
+		"high below low":                 func(p *market.CandleParams) { p.High, p.Low = "90", "110" },
 	}
-}
 
-func TestNewCandleDoesNotRejectNonNumericPrices(t *testing.T) {
-	t.Parallel()
+	for name, mutate := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	params := validCandleParams()
-	params.Close = "abc"
+			params := validCandleParams()
+			mutate(&params)
 
-	if _, err := market.NewCandle(params); err != nil {
-		t.Fatalf("expected non-numeric price to be accepted by NewCandle, got %v", err)
-	}
-}
-
-func TestNewCandleDoesNotRejectNonPositivePrices(t *testing.T) {
-	t.Parallel()
-
-	params := validCandleParams()
-	params.Close = "0"
-
-	if _, err := market.NewCandle(params); err != nil {
-		t.Fatalf("expected non-positive price to be accepted by NewCandle, got %v", err)
-	}
-}
-
-func TestNewCandleDoesNotRejectHighLessThanLow(t *testing.T) {
-	t.Parallel()
-
-	params := validCandleParams()
-	params.High = "90"
-	params.Low = "110"
-
-	if _, err := market.NewCandle(params); err != nil {
-		t.Fatalf("expected high<low to be accepted by NewCandle, got %v", err)
+			if _, err := market.NewCandle(params); err != nil {
+				t.Fatalf("expected %s to be accepted by NewCandle, got %v", name, err)
+			}
+		})
 	}
 }

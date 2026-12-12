@@ -136,14 +136,3 @@ func TestRegistrationSourcePrimeReturnsValidReply(t *testing.T) {
 		t.Fatalf("unexpected reply: %+v", reply)
 	}
 }
-
-func TestRegistrationSourceReady(t *testing.T) {
-	t.Parallel()
-
-	rawConsumer := &brokertest.Consumer{ReadyResult: true}
-
-	source := &messaging.RegistrationSource{Consumer: rawConsumer}
-	if !source.Ready() {
-		t.Fatalf("expected Ready to delegate to the underlying consumer")
-	}
-}

@@ -113,28 +113,6 @@ func decodeHeartbeat(t *testing.T, env *events.Envelope) heartbeatevents.Heartbe
 	return payload
 }
 
-func TestHeartbeatSendUsesInjectedClockForSentAt(t *testing.T) {
-	t.Parallel()
-
-	producer := &fakeProducer{signal: make(chan events.Envelope, 16)}
-	fixed := time.Date(2026, 12, 6, 15, 30, 0, 0, time.UTC)
-	h := &heartbeat.Heartbeat{
-		Producer: producer,
-		Topic:    "account.service.heartbeat",
-		Identity: testIdentity(),
-		Clock:    clock.NewFake(fixed),
-	}
-
-	h.TestSend(context.Background())
-
-	event := producer.next(t)
-
-	payload := decodeHeartbeat(t, &event)
-	if !payload.SentAt.Equal(fixed) {
-		t.Fatalf("expected sentAt %v from the injected clock, got %v", fixed, payload.SentAt)
-	}
-}
-
 type fixedEnvelopeFactory struct {
 	eventID string
 	at      time.Time
@@ -192,6 +170,7 @@ func TestHeartbeatSendPublishesUPWithIdentityAndCounters(t *testing.T) {
 	producer := &fakeProducer{signal: make(chan events.Envelope, 16)}
 	identity := testIdentity()
 	startedAt := time.Date(2026, 11, 27, 9, 0, 0, 0, time.UTC)
+	sentAt := time.Date(2026, 12, 6, 15, 30, 0, 0, time.UTC)
 	seq := 42
 	h := &heartbeat.Heartbeat{
 		Producer:        producer,
@@ -202,13 +181,10 @@ func TestHeartbeatSendPublishesUPWithIdentityAndCounters(t *testing.T) {
 		Candles:         fakeCounters{processed: 7, lastSeq: &seq},
 		Recommendations: fakeRecommendations(3),
 		Metadata:        map[string]string{"appVersion": "9.9.9"},
+		Clock:           clock.NewFake(sentAt),
 	}
 
-	before := time.Now().UTC()
-
 	h.TestSend(context.Background())
-
-	after := time.Now().UTC()
 
 	event := producer.next(t)
 	if producer.topics[0] != "account.service.heartbeat" {
@@ -245,8 +221,8 @@ func TestHeartbeatSendPublishesUPWithIdentityAndCounters(t *testing.T) {
 		t.Fatalf("expected startedAt %v, got %v", startedAt, payload.StartedAt)
 	}
 
-	if payload.SentAt.Before(before) || payload.SentAt.After(after) {
-		t.Fatalf("expected sentAt between %v and %v, got %v", before, after, payload.SentAt)
+	if !payload.SentAt.Equal(sentAt) {
+		t.Fatalf("expected sentAt %v from the injected clock, got %v", sentAt, payload.SentAt)
 	}
 
 	if payload.ProcessedCandles != 7 {

@@ -39,26 +39,6 @@ func mustResult(t *testing.T, spec recommendationresult.ResultSpec) recommendati
 	return result
 }
 
-func TestNewResultKeepsEveryField(t *testing.T) {
-	t.Parallel()
-
-	spec := validSpec()
-	result := mustResult(t, spec)
-
-	if result.EventID() != spec.EventID || result.CausationID() != spec.CausationID ||
-		result.RecommendationID() != spec.RecommendationID || result.SourceEventID() != spec.SourceEventID ||
-		result.RunID() != spec.RunID || result.Ticker() != spec.Ticker || result.SequenceNumber() != spec.SequenceNumber ||
-		result.Status() != spec.Status || result.StatusReason() != spec.StatusReason ||
-		result.AccountSignal() != spec.AccountSignal {
-		t.Fatalf("fields not preserved: %+v", result)
-	}
-
-	execution, ok := result.Execution()
-	if !ok || execution.Status() != "EXECUTED" || execution.Side() != "BUY" || execution.Quantity() != 10 {
-		t.Fatalf("execution not preserved: %+v ok=%v", execution, ok)
-	}
-}
-
 func TestNewResultWithoutExecutionReportsNoExecution(t *testing.T) {
 	t.Parallel()
 

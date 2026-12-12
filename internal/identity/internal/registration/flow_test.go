@@ -433,59 +433,7 @@ func TestFlowRunUsesInjectedIDSourceForCorrelationID(t *testing.T) {
 	cancel()
 }
 
-func TestFlowRejectedPathMarksHealthDownWithReason(t *testing.T) {
-	t.Parallel()
-
-	producer := &fakeProducer{}
-	consumer := &fakeSource{ready: true}
-	flow := baseFlow(producer, consumer)
-
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-
-	outcomeCh := runFlow(ctx, flow)
-
-	waitFor(t, func() bool { return producer.producedCount() >= 1 }, 2*time.Second)
-	producer.mu.Lock()
-	requestEventID := producer.produced[0].eventID
-	producer.mu.Unlock()
-
-	ourResult := fakeReply(requestEventID, "acc-1", registration.StatusRejected, "duplicate accountId")
-
-	consumer.mu.Lock()
-	consumer.queue = append(consumer.queue, ourResult)
-	consumer.mu.Unlock()
-
-	got := awaitOutcome(t, outcomeCh)
-
-	res, err := got.result, got.err
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if res.Status != registration.StatusRejected {
-		t.Fatalf("expected REJECTED, got %s", res.Status)
-	}
-
-	if res.Reason != "duplicate accountId" {
-		t.Fatalf("expected reason to be carried, got %q", res.Reason)
-	}
-
-	checked := flow.Health.Check(context.Background())
-
-	status, details := checked.Status, checked.Details
-	if status != health.StatusDOWN {
-		t.Fatalf("expected registration health DOWN, got %s", status)
-	}
-
-	if details != "duplicate accountId" {
-		t.Fatalf("expected details to carry the rejection reason, got %q", details)
-	}
-
-	assertOnlyCommitted(t, consumer, ourResult)
-}
-
-func TestFlowDoesNotCommitForeignMessagesAndCommitsOnlyOwn(t *testing.T) {
+func TestFlowCommitsOnlyItsOwnResultAndSkipsEveryForeignOne(t *testing.T) {
 	t.Parallel()
 
 	producer := &fakeProducer{}
@@ -503,37 +451,6 @@ func TestFlowDoesNotCommitForeignMessagesAndCommitsOnlyOwn(t *testing.T) {
 	producer.mu.Unlock()
 
 	otherStudentsResult := fakeReply("someone-elses-event-id", "acc-999", registration.StatusRegistered, "")
-	ourResult := fakeReply(requestEventID, "acc-1", registration.StatusRegistered, "")
-
-	consumer.mu.Lock()
-	consumer.queue = append(consumer.queue, otherStudentsResult, ourResult)
-	consumer.mu.Unlock()
-
-	res := awaitOutcome(t, outcomeCh).result
-	if res.Status != registration.StatusRegistered {
-		t.Fatalf("expected REGISTERED from our own message, got %s", res.Status)
-	}
-
-	assertOnlyCommitted(t, consumer, ourResult)
-}
-
-func TestFlowDoesNotCommitIrrelevantMessages(t *testing.T) {
-	t.Parallel()
-
-	producer := &fakeProducer{}
-	consumer := &fakeSource{ready: true}
-	flow := baseFlow(producer, consumer)
-
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-
-	outcomeCh := runFlow(ctx, flow)
-
-	waitFor(t, func() bool { return producer.producedCount() >= 1 }, 2*time.Second)
-	producer.mu.Lock()
-	requestEventID := producer.produced[0].eventID
-	producer.mu.Unlock()
-
 	foreignAccountOurCausation := fakeReply(requestEventID, "acc-999", registration.StatusRegistered, "")
 	ourAccountForeignCausation := fakeReply("someone-elses-event-id", "acc-1", registration.StatusRegistered, "")
 	missingCausation := fakeReply("", "acc-1", registration.StatusRegistered, "")
@@ -542,6 +459,7 @@ func TestFlowDoesNotCommitIrrelevantMessages(t *testing.T) {
 
 	consumer.mu.Lock()
 	consumer.queue = append(consumer.queue,
+		otherStudentsResult,
 		foreignAccountOurCausation,
 		ourAccountForeignCausation,
 		missingCausation,

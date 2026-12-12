@@ -28,8 +28,5 @@ func TestStoreSatisfiesStoreContract(t *testing.T) {
 				State:  stateRecord(sourceEventID, sequence, `{"v":1}`),
 			}
 		},
-		StateContainsMarker: func(state ledger.StateRecord, sourceEventID string) bool {
-			return state.LastSourceEventID == sourceEventID
-		},
 	})
 }

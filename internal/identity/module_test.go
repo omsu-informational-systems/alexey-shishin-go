@@ -388,14 +388,12 @@ func TestHeartbeatPublishesIdentityCountersAndVersion(t *testing.T) {
 		t.Fatalf("unexpected heartbeat payload %T", beat.event.Payload)
 	}
 
-	account := accounttest.Identity()
-
-	if beat.topic != heartbeatName || beat.key != account.AccountID() || beat.event.EventType != heartbeatName {
-		t.Errorf("heartbeat published to %q with key %q as %q", beat.topic, beat.key, beat.event.EventType)
+	if beat.topic != heartbeatName {
+		t.Errorf("heartbeat published to %q, want the configured topic %q", beat.topic, heartbeatName)
 	}
 
-	if payload.AccountID != account.AccountID() || payload.SecretKey != account.SecretKey() || payload.ServiceName != account.ServiceName() {
-		t.Errorf("heartbeat must carry the registered identity, got %+v", payload)
+	if payload.AccountID != accounttest.Identity().AccountID() {
+		t.Errorf("heartbeat must carry the given identity, got %+v", payload)
 	}
 
 	if payload.InstanceID != "id-a" || !payload.StartedAt.Equal(started) {

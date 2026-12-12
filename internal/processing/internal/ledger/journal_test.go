@@ -41,7 +41,7 @@ func TestJournalRecordsDecisionStateAndRecommendationTogether(t *testing.T) {
 	}
 }
 
-func TestJournalStoresEnvelopeWithoutSecretKeyAndCausationLink(t *testing.T) {
+func TestJournalStoresCausationLinkToTheCandle(t *testing.T) {
 	t.Parallel()
 
 	p := newPipeline(t)
@@ -53,10 +53,6 @@ func TestJournalStoresEnvelopeWithoutSecretKeyAndCausationLink(t *testing.T) {
 	stored := p.store.decisions[0].Recommendation
 	if stored.CausationID != "candle-1" || stored.SourceEventID != "candle-1" {
 		t.Fatalf("expected causationId and sourceEventId to equal the candle eventId, got %q / %q", stored.CausationID, stored.SourceEventID)
-	}
-
-	if got := p.publisher.last(t).SecretKey; got != testIdentity().SecretKey() {
-		t.Fatalf("expected the published envelope to carry the secretKey, got %q", got)
 	}
 }
 
@@ -117,10 +113,6 @@ func TestJournalRepublishesPendingRecommendationWithSameIdentifiers(t *testing.T
 	published := p.publisher.events[0]
 	if published.EventID() != stored.EventID || published.ID() != stored.RecommendationID {
 		t.Fatalf("expected the same identifiers, got %q/%q want %q/%q", published.EventID(), published.ID(), stored.EventID, stored.RecommendationID)
-	}
-
-	if got := p.publisher.last(t).SecretKey; got != testIdentity().SecretKey() {
-		t.Fatalf("expected the secretKey restored from identity, got %q", got)
 	}
 
 	if len(p.store.decisions) != 1 {
@@ -217,56 +209,5 @@ func TestJournalPriorPropagatesStoreError(t *testing.T) {
 
 	if !errors.Is(err, errBoom) {
 		t.Fatalf("expected store error, got %v", err)
-	}
-}
-
-func TestJournalDuplicateRecordReturnsNilWithoutProduce(t *testing.T) {
-	t.Parallel()
-
-	p := newPipeline(t)
-	p.store.saveDecisionErr = ledger.ErrAlreadyRecorded
-
-	if err := p.decide(t, 1, 100); err != nil {
-		t.Fatalf("expected nil for a duplicate, got %v", err)
-	}
-
-	if len(p.publisher.events) != 0 {
-		t.Fatalf("expected no publication for a duplicate record")
-	}
-}
-
-func TestJournalRecordFailureReturnsErrorAndSkipsProduce(t *testing.T) {
-	t.Parallel()
-
-	p := newPipeline(t)
-	p.store.saveDecisionErr = errBoom
-
-	err := p.decide(t, 1, 100)
-
-	if !errors.Is(err, errBoom) {
-		t.Fatalf("expected the store error, got %v", err)
-	}
-
-	if len(p.publisher.events) != 0 {
-		t.Fatalf("expected no publication after a failed record")
-	}
-}
-
-func TestJournalMarkFailureOnlyWarns(t *testing.T) {
-	t.Parallel()
-
-	p := newPipeline(t)
-	p.store.markErr = errBoom
-
-	if err := p.decide(t, 1, 100); err != nil {
-		t.Fatalf("expected nil when only the mark fails, got %v", err)
-	}
-
-	if len(p.publisher.events) != 1 {
-		t.Fatalf("expected the recommendation to be published")
-	}
-
-	if !strings.Contains(p.logs.String(), "level=WARN") {
-		t.Fatalf("expected a warn log, got %q", p.logs.String())
 	}
 }

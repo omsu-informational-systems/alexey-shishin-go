@@ -74,7 +74,6 @@ type recommendationPayload struct {
 	RunID             string
 	SequenceNumber    int64
 	Instrument        string
-	SecretKey         string
 	StrategyID        string
 	AccountID         string
 	GroupID           string
@@ -101,7 +100,6 @@ func (p *integrationPublisher) payloads(t *testing.T) []recommendationPayload {
 			RunID:             rec.RunID(),
 			SequenceNumber:    rec.SequenceNumber(),
 			Instrument:        rec.Ticker(),
-			SecretKey:         integrationSecretKey,
 			StrategyID:        rec.StrategyID(),
 			AccountID:         rec.AccountID(),
 			GroupID:           rec.GroupID(),
@@ -458,10 +456,6 @@ func TestRestartAfterCrashBetweenCommitAndProducePublishesExactlyOnce(t *testing
 	published := afterPublisher.payloads(t)[0]
 	if published.SourceEventID != "candle-3" || published.Signal != string(strategy.SignalBuy) {
 		t.Fatalf("expected the stored BUY decision for candle-3, got %+v", published)
-	}
-
-	if published.SecretKey != integrationSecretKey {
-		t.Fatalf("expected the secret key to be restored from the identity for publication")
 	}
 
 	if got := decisionJSON(t, published); got != reference.digests[3] {

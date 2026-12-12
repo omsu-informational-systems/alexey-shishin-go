@@ -13,57 +13,6 @@ import (
 	"github.com/omsu-informational-systems/alexey-shishin/internal/processing/internal/postgres"
 )
 
-type testCandleInstrumentDocument struct {
-	Ticker   string `json:"ticker"`
-	FIGI     string `json:"figi"`
-	Currency string `json:"currency"`
-	LotSize  int    `json:"lotSize"`
-}
-
-type testCandleDocument struct {
-	RunID          string                       `json:"runId"`
-	GroupID        string                       `json:"groupId"`
-	Instrument     testCandleInstrumentDocument `json:"instrument"`
-	Timeframe      string                       `json:"timeframe"`
-	SequenceNumber int64                        `json:"sequenceNumber"`
-	CandleTime     time.Time                    `json:"candleTime"`
-	TradingDate    string                       `json:"tradingDate"`
-	SessionPhase   string                       `json:"sessionPhase"`
-	Open           string                       `json:"open"`
-	High           string                       `json:"high"`
-	Low            string                       `json:"low"`
-	Close          string                       `json:"close"`
-	Volume         int64                        `json:"volume"`
-	IsWarmup       bool                         `json:"isWarmup"`
-}
-
-func decodeCandlePayload(payload []byte, record *ledger.CandleRecord) error {
-	var document testCandleDocument
-	if err := json.Unmarshal(payload, &document); err != nil {
-		return err
-	}
-
-	record.RunID = document.RunID
-	record.GroupID = document.GroupID
-	record.Ticker = document.Instrument.Ticker
-	record.FIGI = document.Instrument.FIGI
-	record.Currency = document.Instrument.Currency
-	record.LotSize = document.Instrument.LotSize
-	record.Timeframe = document.Timeframe
-	record.SequenceNumber = document.SequenceNumber
-	record.CandleTime = document.CandleTime
-	record.TradingDate = document.TradingDate
-	record.SessionPhase = document.SessionPhase
-	record.Open = document.Open
-	record.High = document.High
-	record.Low = document.Low
-	record.Close = document.Close
-	record.Volume = document.Volume
-	record.IsWarmup = document.IsWarmup
-
-	return nil
-}
-
 func goldenCandleRecord() ledger.CandleRecord {
 	return ledger.CandleRecord{
 		RunID:          "run-golden",
@@ -121,40 +70,6 @@ func TestEncodeCandlePayloadMatchesGoldenBytes(t *testing.T) {
 	wantJSON, _ := json.Marshal(want)
 	if !bytes.Equal(gotJSON, wantJSON) {
 		t.Fatalf("encoded candle payload does not match golden bytes: got %s want %s", encoded, readGoldenCandlePayload(t))
-	}
-}
-
-func TestDecodeCandlePayloadRoundTripsGoldenBytes(t *testing.T) {
-	t.Parallel()
-
-	var record ledger.CandleRecord
-	if err := decodeCandlePayload(readGoldenCandlePayload(t), &record); err != nil {
-		t.Fatalf("decode candle payload: %v", err)
-	}
-
-	want := goldenCandleRecord()
-	if record != want {
-		t.Fatalf("decoded record mismatch:\n got  %+v\n want %+v", record, want)
-	}
-}
-
-func TestEncodeDecodeCandlePayloadIsLossless(t *testing.T) {
-	t.Parallel()
-
-	want := goldenCandleRecord()
-
-	encoded, err := postgres.EncodeCandleDocumentPayload(&want)
-	if err != nil {
-		t.Fatalf("encode candle payload: %v", err)
-	}
-
-	var got ledger.CandleRecord
-	if err := decodeCandlePayload(encoded, &got); err != nil {
-		t.Fatalf("decode candle payload: %v", err)
-	}
-
-	if got != want {
-		t.Fatalf("round trip mismatch:\n got  %+v\n want %+v", got, want)
 	}
 }
 

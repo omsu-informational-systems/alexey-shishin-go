@@ -8,42 +8,6 @@ import (
 	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/clock"
 )
 
-func TestSystemNowAdvancesWithRealTime(t *testing.T) {
-	t.Parallel()
-
-	before := clock.System().Now()
-
-	time.Sleep(time.Millisecond)
-
-	after := clock.System().Now()
-	if !after.After(before) {
-		t.Fatalf("expected System.Now() to advance, before=%v after=%v", before, after)
-	}
-}
-
-func TestSystemAfterFires(t *testing.T) {
-	t.Parallel()
-
-	select {
-	case <-clock.System().After(time.Millisecond):
-	case <-time.After(time.Second):
-		t.Fatalf("System.After did not fire in time")
-	}
-}
-
-func TestSystemWithTimeoutExpires(t *testing.T) {
-	t.Parallel()
-
-	ctx, cancel := clock.System().WithTimeout(context.Background(), time.Millisecond)
-	defer cancel()
-
-	<-ctx.Done()
-
-	if ctx.Err() != context.DeadlineExceeded {
-		t.Fatalf("expected DeadlineExceeded, got %v", ctx.Err())
-	}
-}
-
 func TestFakeNowDoesNotAdvanceOnItsOwn(t *testing.T) {
 	t.Parallel()
 

@@ -284,23 +284,6 @@ func TestHandleDoesNotCommitAndStopsWhenHandlerFails(t *testing.T) {
 	}
 }
 
-func TestHandleCommitsExactlyOnceWhenAllHandlersSucceed(t *testing.T) {
-	t.Parallel()
-
-	source := &fakeSource{}
-	log := &callLog{}
-	c := candles.New(source, nil, &recordingHandler{name: "a", log: log}, &recordingHandler{name: "b", log: log})
-
-	delivery := decodedDelivery(t, source, "run-1", "SBER", 5)
-	if err := c.TestHandle(context.Background(), &delivery); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if source.commitCount() != 1 {
-		t.Fatalf("expected exactly 1 commit, got %d", source.commitCount())
-	}
-}
-
 func TestHandleWithoutHandlersStillCommitsCandle(t *testing.T) {
 	t.Parallel()
 

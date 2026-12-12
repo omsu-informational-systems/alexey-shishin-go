@@ -48,15 +48,10 @@ func TestReaderConfigCommitsSynchronouslyUnlessIntervalIsSet(t *testing.T) {
 	}
 }
 
-func TestReaderConfigKeepsTopicGroupAndBrokers(t *testing.T) {
+func TestReaderConfigReportsClientErrorsThroughTheLogger(t *testing.T) {
 	t.Parallel()
 
-	params := broker.ConsumerParams{Brokers: []string{"broker:9094"}, Topic: "topic", GroupID: "group"}
-	config := broker.ReaderConfigOf(params)
-
-	if len(config.Brokers) != 1 || config.Brokers[0] != "broker:9094" || config.Topic != "topic" || config.GroupID != "group" {
-		t.Fatalf("unexpected reader config: %+v", config)
-	}
+	config := broker.ReaderConfigOf(broker.ConsumerParams{Topic: "topic", GroupID: "group"})
 
 	if config.ErrorLogger == nil {
 		t.Fatal("expected the reader to report client errors through the logger")

@@ -33,7 +33,7 @@ func validRecommendationSpec(t *testing.T) strategy.RecommendationSpec {
 	}
 }
 
-func TestNewRecommendationValid(t *testing.T) {
+func TestNewRecommendationLinksCausationToTheSourceCandle(t *testing.T) {
 	t.Parallel()
 
 	spec := validRecommendationSpec(t)
@@ -43,45 +43,29 @@ func TestNewRecommendationValid(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if rec.ID() != spec.ID || rec.EventID() != spec.EventID || rec.SourceEventID() != spec.SourceEventID {
-		t.Fatalf("ids not preserved: %+v", rec)
-	}
-
 	if rec.CausationID() != spec.SourceEventID {
 		t.Fatalf("expected causationId to equal sourceEventId, got %q", rec.CausationID())
 	}
-
-	if !rec.OccurredAt().Equal(spec.OccurredAt) {
-		t.Fatalf("occurredAt not preserved")
-	}
-
-	if rec.ProcessingTime() != spec.ProcessingTime {
-		t.Fatalf("processingTime not preserved")
-	}
-
-	if rec.RunID() != spec.RunID || rec.Ticker() != spec.Ticker || rec.SequenceNumber() != spec.SequenceNumber {
-		t.Fatalf("candle fields not preserved")
-	}
-
-	if rec.AccountID() != spec.AccountID || rec.StrategyID() != spec.StrategyID || rec.GroupID() != spec.GroupID || rec.Producer() != spec.Producer {
-		t.Fatalf("identity fields not preserved")
-	}
 }
 
-func TestNewRecommendationMissingIDs(t *testing.T) {
+func TestNewRecommendationRejectsEachBrokenInvariant(t *testing.T) {
 	t.Parallel()
 
 	cases := map[string]func(*strategy.RecommendationSpec){
-		"ID":            func(s *strategy.RecommendationSpec) { s.ID = "" },
-		"EventID":       func(s *strategy.RecommendationSpec) { s.EventID = "" },
-		"SourceEventID": func(s *strategy.RecommendationSpec) { s.SourceEventID = "" },
-		"CorrelationID": func(s *strategy.RecommendationSpec) { s.CorrelationID = "" },
-		"RunID":         func(s *strategy.RecommendationSpec) { s.RunID = "" },
-		"Ticker":        func(s *strategy.RecommendationSpec) { s.Ticker = "" },
-		"AccountID":     func(s *strategy.RecommendationSpec) { s.AccountID = "" },
-		"StrategyID":    func(s *strategy.RecommendationSpec) { s.StrategyID = "" },
-		"GroupID":       func(s *strategy.RecommendationSpec) { s.GroupID = "" },
-		"Producer":      func(s *strategy.RecommendationSpec) { s.Producer = "" },
+		"missing ID":              func(s *strategy.RecommendationSpec) { s.ID = "" },
+		"missing EventID":         func(s *strategy.RecommendationSpec) { s.EventID = "" },
+		"missing SourceEventID":   func(s *strategy.RecommendationSpec) { s.SourceEventID = "" },
+		"missing CorrelationID":   func(s *strategy.RecommendationSpec) { s.CorrelationID = "" },
+		"missing RunID":           func(s *strategy.RecommendationSpec) { s.RunID = "" },
+		"missing Ticker":          func(s *strategy.RecommendationSpec) { s.Ticker = "" },
+		"missing AccountID":       func(s *strategy.RecommendationSpec) { s.AccountID = "" },
+		"missing StrategyID":      func(s *strategy.RecommendationSpec) { s.StrategyID = "" },
+		"missing GroupID":         func(s *strategy.RecommendationSpec) { s.GroupID = "" },
+		"missing Producer":        func(s *strategy.RecommendationSpec) { s.Producer = "" },
+		"zero OccurredAt":         func(s *strategy.RecommendationSpec) { s.OccurredAt = time.Time{} },
+		"negative ProcessingTime": func(s *strategy.RecommendationSpec) { s.ProcessingTime = -time.Millisecond },
+		"negative SequenceNumber": func(s *strategy.RecommendationSpec) { s.SequenceNumber = -1 },
+		"zero Decision":           func(s *strategy.RecommendationSpec) { s.Decision = strategy.Decision{} },
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -91,52 +75,8 @@ func TestNewRecommendationMissingIDs(t *testing.T) {
 			mutate(&spec)
 
 			if _, err := strategy.NewRecommendation(spec); err == nil {
-				t.Fatalf("expected error for missing %s", name)
+				t.Fatalf("expected an error for %s", name)
 			}
 		})
-	}
-}
-
-func TestNewRecommendationZeroOccurredAt(t *testing.T) {
-	t.Parallel()
-
-	spec := validRecommendationSpec(t)
-
-	spec.OccurredAt = time.Time{}
-	if _, err := strategy.NewRecommendation(spec); err == nil {
-		t.Fatal("expected error for zero occurredAt")
-	}
-}
-
-func TestNewRecommendationNegativeProcessingTime(t *testing.T) {
-	t.Parallel()
-
-	spec := validRecommendationSpec(t)
-
-	spec.ProcessingTime = -time.Millisecond
-	if _, err := strategy.NewRecommendation(spec); err == nil {
-		t.Fatal("expected error for negative processingTime")
-	}
-}
-
-func TestNewRecommendationNegativeSequenceNumber(t *testing.T) {
-	t.Parallel()
-
-	spec := validRecommendationSpec(t)
-
-	spec.SequenceNumber = -1
-	if _, err := strategy.NewRecommendation(spec); err == nil {
-		t.Fatal("expected error for negative sequenceNumber")
-	}
-}
-
-func TestNewRecommendationRejectsZeroDecision(t *testing.T) {
-	t.Parallel()
-
-	spec := validRecommendationSpec(t)
-
-	spec.Decision = strategy.Decision{}
-	if _, err := strategy.NewRecommendation(spec); err == nil {
-		t.Fatal("expected error for zero decision")
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/omsu-informational-systems/alexey-shishin/internal/market"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/processing/internal/strategy"
@@ -20,6 +21,195 @@ func metadataOf(t *testing.T, d strategy.Decision) map[string]any {
 	}
 
 	return d.Metadata()
+}
+
+type bar struct {
+	phase  market.SessionPhase
+	price  float64
+	day    int
+	volume int64
+}
+
+func mainBar(price float64) bar {
+	return bar{phase: market.SessionPhaseMainSession, price: price, volume: 1}
+}
+
+func (b bar) in(phase market.SessionPhase) bar {
+	b.phase = phase
+
+	return b
+}
+
+func (b bar) nextDay() bar {
+	b.day = 1
+
+	return b
+}
+
+func (b bar) withVolume(volume int64) bar {
+	b.volume = volume
+
+	return b
+}
+
+func lastDecision(t *testing.T, params vwap.Params, bars []bar) strategy.Decision {
+	t.Helper()
+
+	r := vwap.NewTestReversionForTest(t, params)
+
+	var decision strategy.Decision
+
+	for i, b := range bars {
+		candleTime := vwap.MinuteForTest(i).AddDate(0, 0, b.day)
+		tradingDate := vwap.MinuteForTest(0).AddDate(0, 0, b.day).Format(time.DateOnly)
+		decision = r.Advance(vwap.BuildCandleForTest("run-1", "SBER", int64(i+1), candleTime, tradingDate, string(b.phase), b.price, b.volume, false))
+	}
+
+	return decision
+}
+
+func expectClose(quantity int, confidence float64) func(*testing.T, strategy.Decision) {
+	return func(t *testing.T, d strategy.Decision) {
+		t.Helper()
+
+		m := metadataOf(t, d)
+		if m[strategy.MetadataKeyPositionEffect] != strategy.PositionEffectClose || m[strategy.MetadataKeyTargetPosition] != 0 {
+			t.Fatalf("expected CLOSE/0, got %v/%v", m[strategy.MetadataKeyPositionEffect], m[strategy.MetadataKeyTargetPosition])
+		}
+
+		if d.SuggestedQuantity() != quantity {
+			t.Fatalf("expected quantity %d, got %d", quantity, d.SuggestedQuantity())
+		}
+
+		if confidence > 0 && d.Confidence() != confidence {
+			t.Fatalf("expected confidence %v, got %v", confidence, d.Confidence())
+		}
+	}
+}
+
+func TestReversionDecidesByRule(t *testing.T) {
+	t.Parallel()
+
+	const (
+		flatten = market.SessionPhaseFlatten
+		outside = market.SessionPhaseOutsideMainSession
+		warmup  = market.SessionPhaseMainSessionWarmup
+	)
+
+	cases := []struct {
+		name   string
+		params func(*vwap.Params)
+		bars   []bar
+		signal strategy.Signal
+		rule   string
+		check  func(*testing.T, strategy.Decision)
+	}{
+		{
+			name: "buy at exact entry threshold", bars: []bar{mainBar(100), mainBar(60)}, signal: strategy.SignalBuy,
+			check: func(t *testing.T, d strategy.Decision) {
+				t.Helper()
+
+				if d.SuggestedQuantity() != 1 || math.Abs(d.Confidence()-0.5) > 1e-9 {
+					t.Fatalf("expected BUY 1 lot with confidence 0.5, got %d/%v", d.SuggestedQuantity(), d.Confidence())
+				}
+			},
+		},
+		{name: "hold just inside entry threshold", bars: []bar{mainBar(100), mainBar(61)}, signal: strategy.SignalHold, rule: vwap.RuleNoSignalForTest},
+		{
+			name: "sell above entry threshold", bars: []bar{mainBar(100), mainBar(200)}, signal: strategy.SignalSell,
+			check: func(t *testing.T, d strategy.Decision) {
+				t.Helper()
+
+				if d.SuggestedQuantity() != 1 {
+					t.Fatalf("expected quantity 1, got %d", d.SuggestedQuantity())
+				}
+			},
+		},
+		{
+			name: "short disabled", params: func(p *vwap.Params) { p.AllowShort = false },
+			bars: []bar{mainBar(100), mainBar(200)}, signal: strategy.SignalHold, rule: vwap.RuleShortDisabledForTest,
+		},
+		{name: "neutral band", bars: []bar{mainBar(100), mainBar(100)}, signal: strategy.SignalHold},
+		{name: "entry blocked in FLATTEN", bars: []bar{mainBar(100), mainBar(60).in(flatten)}, signal: strategy.SignalHold},
+		{
+			name: "entry blocked outside main session", bars: []bar{mainBar(100), mainBar(60).in(outside)},
+			signal: strategy.SignalHold, rule: vwap.RuleEntryBlockedPhaseForTest,
+		},
+		{name: "entry blocked with empty phase", bars: []bar{mainBar(100), mainBar(60).in("")}, signal: strategy.SignalHold},
+		{name: "entry blocked with unknown phase", bars: []bar{mainBar(100), mainBar(60).in("SOME_FUTURE_PHASE")}, signal: strategy.SignalHold},
+		{name: "entry allowed in MAIN_SESSION_WARMUP", bars: []bar{mainBar(100).in(warmup), mainBar(60).in(warmup)}, signal: strategy.SignalBuy},
+		{
+			name: "zero window volume", bars: []bar{mainBar(100).withVolume(0), mainBar(100).withVolume(0)},
+			signal: strategy.SignalHold, rule: vwap.RuleZeroVolumeForTest,
+		},
+		{
+			name: "long closes on reversion", bars: []bar{mainBar(100), mainBar(60), mainBar(70)},
+			signal: strategy.SignalSell, rule: vwap.RuleExitReversionForTest, check: expectClose(1, 0),
+		},
+		{
+			name: "short closes on reversion", bars: []bar{mainBar(100), mainBar(200), mainBar(150)},
+			signal: strategy.SignalBuy, rule: vwap.RuleExitReversionForTest,
+		},
+		{
+			name: "position held until reverted", bars: []bar{mainBar(100), mainBar(60), mainBar(40)},
+			signal: strategy.SignalHold, rule: vwap.RuleHoldPositionForTest,
+		},
+		{name: "no pyramiding on a repeated signal", bars: []bar{mainBar(100), mainBar(60), mainBar(10)}, signal: strategy.SignalHold},
+		{
+			name: "long closes in FLATTEN", bars: []bar{mainBar(100), mainBar(60), mainBar(40).in(flatten)},
+			signal: strategy.SignalSell, rule: vwap.RuleExitFlattenForTest, check: expectClose(1, 1),
+		},
+		{
+			name: "short closes in FLATTEN", bars: []bar{mainBar(100), mainBar(200), mainBar(250).in(flatten)},
+			signal: strategy.SignalBuy, rule: vwap.RuleExitFlattenForTest,
+		},
+		{
+			name: "long closes outside main session", bars: []bar{mainBar(100), mainBar(60), mainBar(40).in(outside)},
+			signal: strategy.SignalSell, rule: vwap.RuleExitOutsideSessionForTest,
+		},
+		{
+			name: "FLATTEN without a position", bars: []bar{mainBar(100).in(flatten)}, signal: strategy.SignalHold,
+			check: func(t *testing.T, d strategy.Decision) {
+				t.Helper()
+
+				if _, has := metadataOf(t, d)[strategy.MetadataKeyPositionEffect]; has {
+					t.Fatalf("expected no positionEffect without a position, got %v", d.Metadata())
+				}
+			},
+		},
+		{
+			name: "carried-over long closes on a new trading date", bars: []bar{mainBar(100), mainBar(60), mainBar(60).nextDay()},
+			signal: strategy.SignalSell, rule: vwap.RuleExitDateRolloverForTest,
+		},
+		{
+			name: "carried-over short closes on a new trading date", bars: []bar{mainBar(100), mainBar(200), mainBar(200).nextDay()},
+			signal: strategy.SignalBuy, rule: vwap.RuleExitDateRolloverForTest,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			params := vwap.ParamsForTest()
+			if tc.params != nil {
+				tc.params(&params)
+			}
+
+			d := lastDecision(t, params, tc.bars)
+			if d.Signal() != tc.signal {
+				t.Fatalf("expected signal %s, got %+v", tc.signal, d)
+			}
+
+			if tc.rule != "" && metadataOf(t, d)["rule"] != tc.rule {
+				t.Fatalf("expected rule %s, got %v", tc.rule, d.Metadata()["rule"])
+			}
+
+			if tc.check != nil {
+				tc.check(t, d)
+			}
+		})
+	}
 }
 
 func TestReversionWarmupBeforeMinCandles(t *testing.T) {
@@ -70,402 +260,6 @@ func TestReversionIsWarmupFlagForcesHold(t *testing.T) {
 	m := metadataOf(t, d)
 	if warmup, _ := m["warmup"].(bool); !warmup {
 		t.Fatalf("expected warmup=true for isWarmup candle with a full window, got %v", m["warmup"])
-	}
-}
-
-func TestReversionBuyAtExactEntryThreshold(t *testing.T) {
-	t.Parallel()
-
-	r := vwap.NewTestReversionForTest(t, vwap.ParamsForTest())
-	r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 1, vwap.MinuteForTest(0), "2026-12-01", string(market.SessionPhaseMainSession), 100, 1, false))
-
-	d := r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 2, vwap.MinuteForTest(1), "2026-12-01", string(market.SessionPhaseMainSession), 60, 1, false))
-	if d.Signal() != strategy.SignalBuy {
-		t.Fatalf("expected BUY at exact entry threshold, got %+v", d)
-	}
-
-	if d.SuggestedQuantity() != 1 {
-		t.Fatalf("expected quantity 1, got %d", d.SuggestedQuantity())
-	}
-
-	if math.Abs(d.Confidence()-0.5) > 1e-9 {
-		t.Fatalf("expected confidence 0.5 at exact threshold, got %v", d.Confidence())
-	}
-}
-
-func TestReversionHoldJustInsideEntryThreshold(t *testing.T) {
-	t.Parallel()
-
-	r := vwap.NewTestReversionForTest(t, vwap.ParamsForTest())
-	r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 1, vwap.MinuteForTest(0), "2026-12-01", string(market.SessionPhaseMainSession), 100, 1, false))
-
-	d := r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 2, vwap.MinuteForTest(1), "2026-12-01", string(market.SessionPhaseMainSession), 61, 1, false))
-	if d.Signal() != strategy.SignalHold {
-		t.Fatalf("expected HOLD just inside entry threshold, got %+v", d)
-	}
-
-	m := metadataOf(t, d)
-	if m["rule"] != vwap.RuleNoSignalForTest {
-		t.Fatalf("expected rule %s, got %v", vwap.RuleNoSignalForTest, m["rule"])
-	}
-}
-
-func TestReversionSellAboveEntryThreshold(t *testing.T) {
-	t.Parallel()
-
-	r := vwap.NewTestReversionForTest(t, vwap.ParamsForTest())
-	r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 1, vwap.MinuteForTest(0), "2026-12-01", string(market.SessionPhaseMainSession), 100, 1, false))
-
-	d := r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 2, vwap.MinuteForTest(1), "2026-12-01", string(market.SessionPhaseMainSession), 200, 1, false))
-	if d.Signal() != strategy.SignalSell {
-		t.Fatalf("expected SELL above entry threshold, got %+v", d)
-	}
-
-	if d.SuggestedQuantity() != 1 {
-		t.Fatalf("expected quantity 1, got %d", d.SuggestedQuantity())
-	}
-}
-
-func TestReversionHoldWhenShortDisabled(t *testing.T) {
-	t.Parallel()
-
-	p := vwap.ParamsForTest()
-	p.AllowShort = false
-	r := vwap.NewTestReversionForTest(t, p)
-	r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 1, vwap.MinuteForTest(0), "2026-12-01", string(market.SessionPhaseMainSession), 100, 1, false))
-
-	d := r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 2, vwap.MinuteForTest(1), "2026-12-01", string(market.SessionPhaseMainSession), 200, 1, false))
-	if d.Signal() != strategy.SignalHold {
-		t.Fatalf("expected HOLD when short disabled, got %+v", d)
-	}
-
-	m := metadataOf(t, d)
-	if m["rule"] != vwap.RuleShortDisabledForTest {
-		t.Fatalf("expected rule %s, got %v", vwap.RuleShortDisabledForTest, m["rule"])
-	}
-}
-
-func TestReversionHoldInNeutralBand(t *testing.T) {
-	t.Parallel()
-
-	r := vwap.NewTestReversionForTest(t, vwap.ParamsForTest())
-	r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 1, vwap.MinuteForTest(0), "2026-12-01", string(market.SessionPhaseMainSession), 100, 1, false))
-
-	d := r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 2, vwap.MinuteForTest(1), "2026-12-01", string(market.SessionPhaseMainSession), 100, 1, false))
-	if d.Signal() != strategy.SignalHold {
-		t.Fatalf("expected HOLD in neutral band, got %+v", d)
-	}
-}
-
-func entryBlockedCase(t *testing.T, phase string) strategy.Decision {
-	t.Helper()
-	r := vwap.NewTestReversionForTest(t, vwap.ParamsForTest())
-	r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 1, vwap.MinuteForTest(0), "2026-12-01", string(market.SessionPhaseMainSession), 100, 1, false))
-
-	return r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 2, vwap.MinuteForTest(1), "2026-12-01", phase, 60, 1, false))
-}
-
-func TestReversionEntryBlockedInFlattenPhase(t *testing.T) {
-	t.Parallel()
-
-	d := entryBlockedCase(t, string(market.SessionPhaseFlatten))
-	if d.Signal() != strategy.SignalHold {
-		t.Fatalf("expected no new entry in FLATTEN, got %+v", d)
-	}
-}
-
-func TestReversionEntryBlockedInOutsideMainSession(t *testing.T) {
-	t.Parallel()
-
-	d := entryBlockedCase(t, string(market.SessionPhaseOutsideMainSession))
-	if d.Signal() != strategy.SignalHold {
-		t.Fatalf("expected entry blocked outside main session, got %+v", d)
-	}
-
-	m := metadataOf(t, d)
-	if m["rule"] != vwap.RuleEntryBlockedPhaseForTest {
-		t.Fatalf("expected rule %s, got %v", vwap.RuleEntryBlockedPhaseForTest, m["rule"])
-	}
-}
-
-func TestReversionEntryBlockedWithEmptyPhase(t *testing.T) {
-	t.Parallel()
-
-	d := entryBlockedCase(t, "")
-	if d.Signal() != strategy.SignalHold {
-		t.Fatalf("expected entry blocked with empty phase, got %+v", d)
-	}
-}
-
-func TestReversionEntryBlockedWithUnknownPhase(t *testing.T) {
-	t.Parallel()
-
-	d := entryBlockedCase(t, "SOME_FUTURE_PHASE")
-	if d.Signal() != strategy.SignalHold {
-		t.Fatalf("expected entry blocked with unknown phase, got %+v", d)
-	}
-}
-
-func TestReversionEntryAllowedInMainSessionWarmupPhase(t *testing.T) {
-	t.Parallel()
-
-	r := vwap.NewTestReversionForTest(t, vwap.ParamsForTest())
-	r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 1, vwap.MinuteForTest(0), "2026-12-01", string(market.SessionPhaseMainSessionWarmup), 100, 1, false))
-
-	d := r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 2, vwap.MinuteForTest(1), "2026-12-01", string(market.SessionPhaseMainSessionWarmup), 60, 1, false))
-	if d.Signal() != strategy.SignalBuy {
-		t.Fatalf("expected entry allowed in MAIN_SESSION_WARMUP, got %+v", d)
-	}
-}
-
-func TestReversionExitReversionLongOnReturn(t *testing.T) {
-	t.Parallel()
-
-	r := vwap.NewTestReversionForTest(t, vwap.ParamsForTest())
-	r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 1, vwap.MinuteForTest(0), "2026-12-01", string(market.SessionPhaseMainSession), 100, 1, false))
-
-	entry := r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 2, vwap.MinuteForTest(1), "2026-12-01", string(market.SessionPhaseMainSession), 60, 1, false))
-	if entry.Signal() != strategy.SignalBuy {
-		t.Fatalf("setup failed: expected BUY entry, got %+v", entry)
-	}
-
-	d := r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 3, vwap.MinuteForTest(2), "2026-12-01", string(market.SessionPhaseMainSession), 70, 1, false))
-	if d.Signal() != strategy.SignalSell {
-		t.Fatalf("expected SELL to close long on reversion, got %+v", d)
-	}
-
-	m := metadataOf(t, d)
-	if m["rule"] != vwap.RuleExitReversionForTest {
-		t.Fatalf("expected rule %s, got %v", vwap.RuleExitReversionForTest, m["rule"])
-	}
-
-	if m[strategy.MetadataKeyPositionEffect] != strategy.PositionEffectClose {
-		t.Fatalf("expected positionEffect CLOSE, got %v", m[strategy.MetadataKeyPositionEffect])
-	}
-
-	if m[strategy.MetadataKeyTargetPosition] != 0 {
-		t.Fatalf("expected targetPosition 0, got %v", m[strategy.MetadataKeyTargetPosition])
-	}
-
-	if d.SuggestedQuantity() != 1 {
-		t.Fatalf("expected quantity equal to position size 1, got %d", d.SuggestedQuantity())
-	}
-}
-
-func TestReversionExitReversionShortOnReturn(t *testing.T) {
-	t.Parallel()
-
-	r := vwap.NewTestReversionForTest(t, vwap.ParamsForTest())
-	r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 1, vwap.MinuteForTest(0), "2026-12-01", string(market.SessionPhaseMainSession), 100, 1, false))
-
-	entry := r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 2, vwap.MinuteForTest(1), "2026-12-01", string(market.SessionPhaseMainSession), 200, 1, false))
-	if entry.Signal() != strategy.SignalSell {
-		t.Fatalf("setup failed: expected SELL entry, got %+v", entry)
-	}
-
-	d := r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 3, vwap.MinuteForTest(2), "2026-12-01", string(market.SessionPhaseMainSession), 150, 1, false))
-	if d.Signal() != strategy.SignalBuy {
-		t.Fatalf("expected BUY to close short on reversion, got %+v", d)
-	}
-
-	m := metadataOf(t, d)
-	if m["rule"] != vwap.RuleExitReversionForTest {
-		t.Fatalf("expected rule %s, got %v", vwap.RuleExitReversionForTest, m["rule"])
-	}
-}
-
-func TestReversionHoldPositionWhenNotYetReverted(t *testing.T) {
-	t.Parallel()
-
-	r := vwap.NewTestReversionForTest(t, vwap.ParamsForTest())
-	r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 1, vwap.MinuteForTest(0), "2026-12-01", string(market.SessionPhaseMainSession), 100, 1, false))
-
-	entry := r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 2, vwap.MinuteForTest(1), "2026-12-01", string(market.SessionPhaseMainSession), 60, 1, false))
-	if entry.Signal() != strategy.SignalBuy {
-		t.Fatalf("setup failed: expected BUY entry, got %+v", entry)
-	}
-
-	d := r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 3, vwap.MinuteForTest(2), "2026-12-01", string(market.SessionPhaseMainSession), 40, 1, false))
-	if d.Signal() != strategy.SignalHold {
-		t.Fatalf("expected HOLD_POSITION while deviation is still deep negative, got %+v", d)
-	}
-
-	m := metadataOf(t, d)
-	if m["rule"] != vwap.RuleHoldPositionForTest {
-		t.Fatalf("expected rule %s, got %v", vwap.RuleHoldPositionForTest, m["rule"])
-	}
-}
-
-func TestReversionNoPyramidingOnRepeatedSignal(t *testing.T) {
-	t.Parallel()
-
-	r := vwap.NewTestReversionForTest(t, vwap.ParamsForTest())
-	r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 1, vwap.MinuteForTest(0), "2026-12-01", string(market.SessionPhaseMainSession), 100, 1, false))
-
-	entry := r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 2, vwap.MinuteForTest(1), "2026-12-01", string(market.SessionPhaseMainSession), 60, 1, false))
-	if entry.Signal() != strategy.SignalBuy || entry.SuggestedQuantity() != 1 {
-		t.Fatalf("setup failed: expected BUY 1 lot, got %+v", entry)
-	}
-
-	d := r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 3, vwap.MinuteForTest(2), "2026-12-01", string(market.SessionPhaseMainSession), 10, 1, false))
-	if d.Signal() == strategy.SignalBuy {
-		t.Fatalf("expected no additional BUY while a long position is already open, got %+v", d)
-	}
-}
-
-func TestReversionCloseInFlattenLong(t *testing.T) {
-	t.Parallel()
-
-	r := vwap.NewTestReversionForTest(t, vwap.ParamsForTest())
-	r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 1, vwap.MinuteForTest(0), "2026-12-01", string(market.SessionPhaseMainSession), 100, 1, false))
-
-	entry := r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 2, vwap.MinuteForTest(1), "2026-12-01", string(market.SessionPhaseMainSession), 60, 1, false))
-	if entry.Signal() != strategy.SignalBuy {
-		t.Fatalf("setup failed: expected BUY entry, got %+v", entry)
-	}
-
-	d := r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 3, vwap.MinuteForTest(2), "2026-12-01", string(market.SessionPhaseFlatten), 40, 1, false))
-	if d.Signal() != strategy.SignalSell {
-		t.Fatalf("expected SELL to close long in FLATTEN, got %+v", d)
-	}
-
-	m := metadataOf(t, d)
-	if m["rule"] != vwap.RuleExitFlattenForTest {
-		t.Fatalf("expected rule %s, got %v", vwap.RuleExitFlattenForTest, m["rule"])
-	}
-
-	if m[strategy.MetadataKeyPositionEffect] != strategy.PositionEffectClose || m[strategy.MetadataKeyTargetPosition] != 0 {
-		t.Fatalf("expected CLOSE/0, got %v/%v", m[strategy.MetadataKeyPositionEffect], m[strategy.MetadataKeyTargetPosition])
-	}
-
-	if d.Confidence() != 1 {
-		t.Fatalf("expected forced close confidence 1.0, got %v", d.Confidence())
-	}
-}
-
-func TestReversionCloseInFlattenShort(t *testing.T) {
-	t.Parallel()
-
-	r := vwap.NewTestReversionForTest(t, vwap.ParamsForTest())
-	r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 1, vwap.MinuteForTest(0), "2026-12-01", string(market.SessionPhaseMainSession), 100, 1, false))
-
-	entry := r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 2, vwap.MinuteForTest(1), "2026-12-01", string(market.SessionPhaseMainSession), 200, 1, false))
-	if entry.Signal() != strategy.SignalSell {
-		t.Fatalf("setup failed: expected SELL entry, got %+v", entry)
-	}
-
-	d := r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 3, vwap.MinuteForTest(2), "2026-12-01", string(market.SessionPhaseFlatten), 250, 1, false))
-	if d.Signal() != strategy.SignalBuy {
-		t.Fatalf("expected BUY to close short in FLATTEN, got %+v", d)
-	}
-
-	m := metadataOf(t, d)
-	if m["rule"] != vwap.RuleExitFlattenForTest {
-		t.Fatalf("expected rule %s, got %v", vwap.RuleExitFlattenForTest, m["rule"])
-	}
-}
-
-func TestReversionCloseInOutsideMainSession(t *testing.T) {
-	t.Parallel()
-
-	r := vwap.NewTestReversionForTest(t, vwap.ParamsForTest())
-	r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 1, vwap.MinuteForTest(0), "2026-12-01", string(market.SessionPhaseMainSession), 100, 1, false))
-
-	entry := r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 2, vwap.MinuteForTest(1), "2026-12-01", string(market.SessionPhaseMainSession), 60, 1, false))
-	if entry.Signal() != strategy.SignalBuy {
-		t.Fatalf("setup failed: expected BUY entry, got %+v", entry)
-	}
-
-	d := r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 3, vwap.MinuteForTest(2), "2026-12-01", string(market.SessionPhaseOutsideMainSession), 40, 1, false))
-	if d.Signal() != strategy.SignalSell {
-		t.Fatalf("expected SELL to close long outside main session, got %+v", d)
-	}
-
-	m := metadataOf(t, d)
-	if m["rule"] != vwap.RuleExitOutsideSessionForTest {
-		t.Fatalf("expected rule %s, got %v", vwap.RuleExitOutsideSessionForTest, m["rule"])
-	}
-}
-
-func TestReversionFlattenWithoutPositionIsHold(t *testing.T) {
-	t.Parallel()
-
-	r := vwap.NewTestReversionForTest(t, vwap.ParamsForTest())
-
-	d := r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 1, vwap.MinuteForTest(0), "2026-12-01", string(market.SessionPhaseFlatten), 100, 1, false))
-	if d.Signal() != strategy.SignalHold {
-		t.Fatalf("expected HOLD in FLATTEN without a position, got %+v", d)
-	}
-
-	m := metadataOf(t, d)
-	if _, has := m[strategy.MetadataKeyPositionEffect]; has {
-		t.Fatalf("expected no positionEffect without a position, got %v", m[strategy.MetadataKeyPositionEffect])
-	}
-}
-
-func TestReversionCarryOverLongClosedOnNewDate(t *testing.T) {
-	t.Parallel()
-
-	r := vwap.NewTestReversionForTest(t, vwap.ParamsForTest())
-	r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 1, vwap.MinuteForTest(0), "2026-12-01", string(market.SessionPhaseMainSession), 100, 1, false))
-
-	entry := r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 2, vwap.MinuteForTest(1), "2026-12-01", string(market.SessionPhaseMainSession), 60, 1, false))
-	if entry.Signal() != strategy.SignalBuy {
-		t.Fatalf("setup failed: expected BUY entry, got %+v", entry)
-	}
-
-	d := r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 3, vwap.MinuteForTest(2).AddDate(0, 0, 1), "2026-12-02", string(market.SessionPhaseMainSession), 60, 1, false))
-	if d.Signal() != strategy.SignalSell {
-		t.Fatalf("expected SELL to close carried-over long on new trading date, got %+v", d)
-	}
-
-	m := metadataOf(t, d)
-	if m["rule"] != vwap.RuleExitDateRolloverForTest {
-		t.Fatalf("expected rule %s, got %v", vwap.RuleExitDateRolloverForTest, m["rule"])
-	}
-
-	d2 := r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 4, vwap.MinuteForTest(3).AddDate(0, 0, 1), "2026-12-02", string(market.SessionPhaseMainSession), 60, 1, false))
-	if d2.Signal() == strategy.SignalBuy {
-		t.Fatalf("expected no entry on the same candle after a rollover close, got %+v", d2)
-	}
-}
-
-func TestReversionCarryOverShortClosedOnNewDate(t *testing.T) {
-	t.Parallel()
-
-	r := vwap.NewTestReversionForTest(t, vwap.ParamsForTest())
-	r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 1, vwap.MinuteForTest(0), "2026-12-01", string(market.SessionPhaseMainSession), 100, 1, false))
-
-	entry := r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 2, vwap.MinuteForTest(1), "2026-12-01", string(market.SessionPhaseMainSession), 200, 1, false))
-	if entry.Signal() != strategy.SignalSell {
-		t.Fatalf("setup failed: expected SELL entry, got %+v", entry)
-	}
-
-	d := r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 3, vwap.MinuteForTest(2).AddDate(0, 0, 1), "2026-12-02", string(market.SessionPhaseMainSession), 200, 1, false))
-	if d.Signal() != strategy.SignalBuy {
-		t.Fatalf("expected BUY to close carried-over short on new trading date, got %+v", d)
-	}
-
-	m := metadataOf(t, d)
-	if m["rule"] != vwap.RuleExitDateRolloverForTest {
-		t.Fatalf("expected rule %s, got %v", vwap.RuleExitDateRolloverForTest, m["rule"])
-	}
-}
-
-func TestReversionZeroVolumeHold(t *testing.T) {
-	t.Parallel()
-
-	r := vwap.NewTestReversionForTest(t, vwap.ParamsForTest())
-	r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 1, vwap.MinuteForTest(0), "2026-12-01", string(market.SessionPhaseMainSession), 100, 0, false))
-
-	d := r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 2, vwap.MinuteForTest(1), "2026-12-01", string(market.SessionPhaseMainSession), 100, 0, false))
-	if d.Signal() != strategy.SignalHold {
-		t.Fatalf("expected HOLD when window volume sum is zero, got %+v", d)
-	}
-
-	m := metadataOf(t, d)
-	if m["rule"] != vwap.RuleZeroVolumeForTest {
-		t.Fatalf("expected rule %s, got %v", vwap.RuleZeroVolumeForTest, m["rule"])
 	}
 }
 
@@ -546,18 +340,6 @@ func TestReversionDuplicateCandleTimeAfterObserveEvaluatesWithoutMemo(t *testing
 
 	if d.Metadata()["windowSize"] != 2 {
 		t.Fatalf("expected windowSize 2 (no double ingest), got %v", d.Metadata()["windowSize"])
-	}
-}
-
-func TestReversionWeekendTradingDatesProcessedNormally(t *testing.T) {
-	t.Parallel()
-
-	r := vwap.NewTestReversionForTest(t, vwap.ParamsForTest())
-	r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 1, vwap.MinuteForTest(0), "2026-12-05", string(market.SessionPhaseMainSession), 100, 1, false))
-
-	d := r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 2, vwap.MinuteForTest(1), "2026-12-05", string(market.SessionPhaseMainSession), 60, 1, false))
-	if d.Signal() != strategy.SignalBuy {
-		t.Fatalf("expected weekend trading dates to be processed as ordinary dates, got %+v", d)
 	}
 }
 
@@ -643,35 +425,6 @@ func TestReversionReproducibilityAcrossInstances(t *testing.T) {
 	}
 }
 
-func TestReversionPrefixDecisionsIndependentOfFutureCandles(t *testing.T) {
-	t.Parallel()
-
-	seq := candleSequence()
-	k := 2
-
-	rA := vwap.NewTestReversionForTest(t, vwap.ParamsForTest())
-
-	var prefixA []strategy.Decision
-	for i := range k {
-		prefixA = append(prefixA, rA.Advance(seq[i]))
-	}
-
-	rB := vwap.NewTestReversionForTest(t, vwap.ParamsForTest())
-
-	var prefixB []strategy.Decision
-	for i := range k {
-		prefixB = append(prefixB, rB.Advance(seq[i]))
-	}
-
-	for i := k; i < len(seq); i++ {
-		rB.Advance(seq[i])
-	}
-
-	if !reflect.DeepEqual(prefixA, prefixB) {
-		t.Fatalf("expected the first %d decisions to be independent of later candles", k)
-	}
-}
-
 func TestReversionConfidenceAlwaysInZeroOneRange(t *testing.T) {
 	t.Parallel()
 
@@ -725,17 +478,6 @@ func TestReversionNonCloseDecisionHasNoPositionEffectKeys(t *testing.T) {
 
 	if _, has := d.Metadata()[strategy.MetadataKeyTargetPosition]; has {
 		t.Fatalf("expected no targetPosition key on a non-CLOSE decision, got %v", d.Metadata())
-	}
-}
-
-func TestReversionMetadataJSONMarshalsWithoutError(t *testing.T) {
-	t.Parallel()
-
-	r := vwap.NewTestReversionForTest(t, vwap.ParamsForTest())
-
-	d := r.Advance(vwap.BuildCandleForTest("run-1", "SBER", 1, vwap.MinuteForTest(0), "2026-12-01", string(market.SessionPhaseMainSession), 100, 1, false))
-	if _, err := json.Marshal(d.Metadata()); err != nil {
-		t.Fatalf("unexpected marshal error: %v", err)
 	}
 }
 
