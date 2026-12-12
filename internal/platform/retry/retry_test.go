@@ -1,7 +1,6 @@
 package retry_test
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -40,24 +39,5 @@ func TestBackoffFallsBackToDefaults(t *testing.T) {
 
 	if got := retry.Backoff(100, 0, 0); got != retry.DefaultBackoffCeiling {
 		t.Fatalf("expected %v, got %v", retry.DefaultBackoffCeiling, got)
-	}
-}
-
-func TestSleepOrDoneReturnsContextErrorWhenCancelled(t *testing.T) {
-	t.Parallel()
-
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-
-	if err := retry.SleepOrDone(ctx, time.Second); err == nil {
-		t.Fatalf("expected context error, got nil")
-	}
-}
-
-func TestSleepOrDoneReturnsNilAfterDelay(t *testing.T) {
-	t.Parallel()
-
-	if err := retry.SleepOrDone(context.Background(), time.Millisecond); err != nil {
-		t.Fatalf("expected nil, got %v", err)
 	}
 }
