@@ -9,61 +9,6 @@ import (
 	"github.com/omsu-informational-systems/alexey-shishin/internal/market/markettest"
 )
 
-func buildCandle(runID, ticker string, seq int64, when time.Time, tradingDate, phase string, price float64, volume int64, isWarmup bool) market.Candle {
-	ps := strconv.FormatFloat(price, 'f', -1, 64)
-
-	return buildCandleWithClose(runID, ticker, seq, when, tradingDate, phase, price, volume, isWarmup, ps)
-}
-
-func buildCandleWithClose(
-	runID, ticker string,
-	seq int64,
-	when time.Time,
-	tradingDate, phase string,
-	price float64,
-	volume int64,
-	isWarmup bool,
-	closePrice string,
-) market.Candle {
-	ps := strconv.FormatFloat(price, 'f', -1, 64)
-
-	return markettest.Candle().
-		WithRunID(runID).
-		WithTicker(ticker).
-		WithSequenceNumber(seq).
-		WithCandleTime(when).
-		WithReportedTradingDate(tradingDate).
-		WithSessionPhase(market.SessionPhase(phase)).
-		WithOpen(ps).
-		WithHigh(ps).
-		WithLow(ps).
-		WithClose(closePrice).
-		WithVolume(volume).
-		WithIsWarmup(isWarmup).
-		Build()
-}
-
-func testParams() Params {
-	return Params{Window: 2, MinCandles: 2, EntryDeviation: 0.25, ExitDeviation: 0.125, EntryLots: 1, AllowShort: true}
-}
-
-func newTestReversion(t *testing.T, p Params) *Reversion {
-	t.Helper()
-
-	r, err := New(p)
-	if err != nil {
-		t.Fatalf("unexpected error from New: %v", err)
-	}
-
-	return r
-}
-
-var baseTimeForTest = time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
-
-func minute(n int) time.Time {
-	return baseTimeForTest.Add(time.Duration(n) * time.Minute)
-}
-
 const (
 	RuleWarmupForTest             = ruleWarmup
 	RuleNoSignalForTest           = ruleNoSignal
@@ -105,7 +50,9 @@ func (x *WindowForTest) VWAP() (float64, bool) {
 func BuildCandleForTest(
 	runID, ticker string, seq int64, when time.Time, tradingDate, phase string, price float64, volume int64, isWarmup bool,
 ) market.Candle {
-	return buildCandle(runID, ticker, seq, when, tradingDate, phase, price, volume, isWarmup)
+	closePrice := strconv.FormatFloat(price, 'f', -1, 64)
+
+	return BuildCandleWithCloseForTest(runID, ticker, seq, when, tradingDate, phase, price, volume, isWarmup, closePrice)
 }
 
 func BuildCandleWithCloseForTest(
@@ -118,21 +65,41 @@ func BuildCandleWithCloseForTest(
 	isWarmup bool,
 	closePrice string,
 ) market.Candle {
-	return buildCandleWithClose(runID, ticker, seq, when, tradingDate, phase, price, volume, isWarmup, closePrice)
+	ps := strconv.FormatFloat(price, 'f', -1, 64)
+
+	return markettest.Candle().
+		WithRunID(runID).
+		WithTicker(ticker).
+		WithSequenceNumber(seq).
+		WithCandleTime(when).
+		WithReportedTradingDate(tradingDate).
+		WithSessionPhase(market.SessionPhase(phase)).
+		WithOpen(ps).
+		WithHigh(ps).
+		WithLow(ps).
+		WithClose(closePrice).
+		WithVolume(volume).
+		WithIsWarmup(isWarmup).
+		Build()
 }
 
 func MinuteForTest(n int) time.Time {
-	return minute(n)
+	return time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC).Add(time.Duration(n) * time.Minute)
 }
 
 func ParamsForTest() Params {
-	return testParams()
+	return Params{Window: 2, MinCandles: 2, EntryDeviation: 0.25, ExitDeviation: 0.125, EntryLots: 1, AllowShort: true}
 }
 
 func NewTestReversionForTest(t *testing.T, p Params) *Reversion {
 	t.Helper()
 
-	return newTestReversion(t, p)
+	r, err := New(p)
+	if err != nil {
+		t.Fatalf("unexpected error from New: %v", err)
+	}
+
+	return r
 }
 
 func StateKeyForTest() market.SeriesKey {

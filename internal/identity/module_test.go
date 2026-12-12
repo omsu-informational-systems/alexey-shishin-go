@@ -14,6 +14,7 @@ import (
 	"github.com/omsu-informational-systems/alexey-shishin/internal/identity/internal/heartbeatevents"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/identity/internal/registrationevents"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/broker"
+	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/broker/brokertest"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/clock"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/events"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/platform/events/eventstest"
@@ -63,22 +64,6 @@ func (c *fakeConsumer) closeCount() int {
 	defer c.mu.Unlock()
 
 	return c.closes
-}
-
-type fakeOpener struct {
-	mu       sync.Mutex
-	specs    []broker.ConsumerSpec
-	consumer broker.Consumer
-	err      error
-}
-
-func (o *fakeOpener) OpenConsumer(_ context.Context, spec broker.ConsumerSpec) (broker.Consumer, error) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-
-	o.specs = append(o.specs, spec)
-
-	return o.consumer, o.err
 }
 
 type published struct {
@@ -149,7 +134,7 @@ func testConfig() identity.Config {
 	}
 }
 
-func newModule(opener *fakeOpener, publisher broker.EnvelopePublisher, fatal *fatalRecorder) *identity.Module {
+func newModule(opener *brokertest.Opener, publisher broker.EnvelopePublisher, fatal *fatalRecorder) *identity.Module {
 	return identity.New(testConfig(), identity.Deps{
 		Logger:    slog.New(slog.DiscardHandler),
 		Opener:    opener,
@@ -163,7 +148,7 @@ func newModule(opener *fakeOpener, publisher broker.EnvelopePublisher, fatal *fa
 func TestHealthCheckersAreRegistrationThenRegistrationReader(t *testing.T) {
 	t.Parallel()
 
-	module := newModule(&fakeOpener{}, newRecordingPublisher(), &fatalRecorder{})
+	module := newModule(&brokertest.Opener{}, newRecordingPublisher(), &fatalRecorder{})
 
 	checkers := module.HealthCheckers()
 	if len(checkers) != 2 || checkers[0].Name() != "registration" || checkers[1].Name() != "registration-reader" {
@@ -180,7 +165,7 @@ func TestHealthCheckersAreRegistrationThenRegistrationReader(t *testing.T) {
 func TestRegisterOpensTheResultConsumerWithTopicGroupSuffixAndFirstOffset(t *testing.T) {
 	t.Parallel()
 
-	opener := &fakeOpener{err: broker.ErrClosed}
+	opener := &brokertest.Opener{Err: broker.ErrClosed}
 	fatal := &fatalRecorder{}
 	module := newModule(opener, newRecordingPublisher(), fatal)
 
@@ -189,11 +174,11 @@ func TestRegisterOpensTheResultConsumerWithTopicGroupSuffixAndFirstOffset(t *tes
 		t.Fatalf("a closed broker client must surface as context.Canceled, got %v", err)
 	}
 
-	if len(opener.specs) != 1 {
-		t.Fatalf("expected one consumer to be opened, got %d", len(opener.specs))
+	if len(opener.Specs()) != 1 {
+		t.Fatalf("expected one consumer to be opened, got %d", len(opener.Specs()))
 	}
 
-	spec := opener.specs[0]
+	spec := opener.Specs()[0]
 	if spec.Topic != resultTopic || spec.GroupSuffix != "registration" || spec.StartOffset != broker.FirstOffset {
 		t.Errorf("unexpected consumer spec %+v", spec)
 	}
@@ -217,7 +202,7 @@ func TestRegisterReportsFatalWhenTheReaderSetupFails(t *testing.T) {
 
 	setupErr := errors.New("topic missing")
 	fatal := &fatalRecorder{}
-	module := newModule(&fakeOpener{err: setupErr}, newRecordingPublisher(), fatal)
+	module := newModule(&brokertest.Opener{Err: setupErr}, newRecordingPublisher(), fatal)
 
 	_, err := module.Register(context.Background(), accounttest.Identity())
 	if !errors.Is(err, setupErr) {
@@ -234,7 +219,7 @@ func TestRegisterStaysSilentWhenTheReaderSetupFailsDuringShutdown(t *testing.T) 
 	t.Parallel()
 
 	fatal := &fatalRecorder{}
-	module := newModule(&fakeOpener{err: context.Canceled}, newRecordingPublisher(), fatal)
+	module := newModule(&brokertest.Opener{Err: context.Canceled}, newRecordingPublisher(), fatal)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -253,7 +238,7 @@ func TestRegisterReportsFatalWhenThePublisherIsMissing(t *testing.T) {
 
 	consumer := &fakeConsumer{replies: make(chan broker.Message)}
 	fatal := &fatalRecorder{}
-	module := newModule(&fakeOpener{consumer: consumer}, nil, fatal)
+	module := newModule(&brokertest.Opener{Consumer: consumer}, nil, fatal)
 
 	if _, err := module.Register(context.Background(), accounttest.Identity()); err == nil {
 		t.Fatal("expected an error without a publisher")
@@ -288,7 +273,7 @@ func TestRegisterPublishesTheRequestAndReturnsTheRegisteredResult(t *testing.T) 
 
 	consumer := &fakeConsumer{replies: make(chan broker.Message, 1)}
 	publisher := newRecordingPublisher()
-	module := newModule(&fakeOpener{consumer: consumer}, publisher, &fatalRecorder{})
+	module := newModule(&brokertest.Opener{Consumer: consumer}, publisher, &fatalRecorder{})
 	account := accounttest.Identity()
 
 	resultCh := make(chan identity.RegistrationResult, 1)
@@ -358,7 +343,7 @@ func TestHeartbeatPublishesIdentityCountersAndVersion(t *testing.T) {
 	started := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
 	module := identity.New(testConfig(), identity.Deps{
 		Logger:    slog.New(slog.DiscardHandler),
-		Opener:    &fakeOpener{},
+		Opener:    &brokertest.Opener{},
 		Publisher: publisher,
 		Clock:     clock.NewFake(started),
 		IDs:       &sequenceIDs{},

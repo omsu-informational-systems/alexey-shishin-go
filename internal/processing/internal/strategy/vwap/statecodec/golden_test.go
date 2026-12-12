@@ -1,11 +1,7 @@
 package statecodec_test
 
 import (
-	"bytes"
 	"encoding/json"
-	"flag"
-	"os"
-	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
@@ -16,40 +12,6 @@ import (
 	"github.com/omsu-informational-systems/alexey-shishin/internal/processing/internal/strategy/vwap"
 	"github.com/omsu-informational-systems/alexey-shishin/internal/processing/internal/strategy/vwap/statecodec"
 )
-
-var updateGolden = flag.Bool("update", false, "regenerate golden files from the current code output")
-
-func goldenDir(t *testing.T) string {
-	t.Helper()
-
-	return fixtures.WireTestdata(t)
-}
-
-func checkGolden(t *testing.T, relPath string, got []byte) {
-	t.Helper()
-
-	path := filepath.Join(goldenDir(t), relPath)
-	if *updateGolden {
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatalf("mkdir golden dir for %s: %v", path, err)
-		}
-
-		if err := os.WriteFile(path, got, 0o644); err != nil {
-			t.Fatalf("write golden %s: %v", path, err)
-		}
-
-		return
-	}
-
-	want, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read golden %s (run with -update to regenerate): %v", path, err)
-	}
-
-	if !bytes.Equal(want, got) {
-		t.Fatalf("golden mismatch for %s:\n--- want ---\n%s\n--- got ---\n%s", path, want, got)
-	}
-}
 
 var goldenBaseTime = time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 
@@ -122,5 +84,5 @@ func TestGoldenStateV1(t *testing.T) {
 		t.Fatalf("re-encode state: %v", err)
 	}
 
-	checkGolden(t, "strategy_state.state.v1.json", append(canonical, '\n'))
+	fixtures.CheckGolden(t, "strategy_state.state.v1.json", append(canonical, '\n'))
 }

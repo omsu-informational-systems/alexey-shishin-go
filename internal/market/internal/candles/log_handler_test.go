@@ -17,7 +17,7 @@ func TestLogHandlerLogsOnlyTechnicalFieldsNeverFullPayload(t *testing.T) {
 
 	handler := candles.LogHandler{Logger: slog.New(slog.NewJSONHandler(&logBuf, nil))}
 
-	cc := decodeCandleClosed(t, candleMessage(t, "run-1", "SBER", 42))
+	cc := candleMessage(t, "run-1", "SBER", 42)
 	if err := handler.HandleCandle(context.Background(), cc); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

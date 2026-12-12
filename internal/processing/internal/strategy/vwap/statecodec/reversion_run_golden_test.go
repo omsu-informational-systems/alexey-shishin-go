@@ -139,7 +139,7 @@ func TestReversionRunMatchesGolden(t *testing.T) {
 		t.Fatalf("marshal: %v", err)
 	}
 
-	want, err := os.ReadFile("../testdata/reversion_run.golden.json")
+	want, err := os.ReadFile("testdata/reversion_run.golden.json")
 	if err != nil {
 		t.Fatalf("read golden: %v", err)
 	}
